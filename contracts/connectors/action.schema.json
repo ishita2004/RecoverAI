@@ -1,0 +1,34 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.recoverai.invalid/connectors/action.schema.json",
+  "title": "Connectors POST /actions request and reply, contract 1.0 (prompt Section 11)",
+  "$defs": {
+    "action_request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["approval_id", "action_type", "unique_key", "payload"],
+      "properties": {
+        "approval_id": { "$ref": "../common.schema.json#/$defs/approval_id" },
+        "action_type": { "$ref": "../enums.json#/$defs/action_type" },
+        "unique_key": {
+          "description": "<action_type>:<approval_id>, for example send_demand:A-1. Never sent twice.",
+          "type": "string",
+          "pattern": "^[a-z_]+:A-\\S+$"
+        },
+        "payload": {
+          "description": "The approved proposal object, without changes. Its hash must equal approvals.payload_hash.",
+          "type": "object"
+        }
+      }
+    },
+    "action_response": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "$ref": "../enums.json#/$defs/action_status" },
+        "reason": { "description": "null when sent; a plain explanation when refused or failed.", "type": ["string", "null"] }
+      }
+    }
+  }
+}

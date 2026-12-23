@@ -1,0 +1,9 @@
+{
+  "case_id": "C-1042",
+  "agent": "negotiation",
+  "status": "needs_review",
+  "proposal": { "kind": "demand", "recipient": "PT-2", "amount_minor": 126000.5, "currency": "INR", "letter_text": "x", "attachment_ids": [] },
+  "evidence": [],
+  "conflicts": [],
+  "versions": { "prompt": "negotiation-demand-1", "model": "configured-model" }
+}

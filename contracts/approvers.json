@@ -1,0 +1,23 @@
+{
+  "description": "Who approves each decision_type (contract 1.0, prompt Section 7). This is documentation and test data only. The single authority check in code is packages/rules may_approve(). Connectors re-check authority before acting.",
+  "approvers": {
+    "eligibility_unclear": { "rule": "role", "roles": ["legal"], "approvals_needed": 1 },
+    "fault_split": { "rule": "role", "roles": ["specialist"], "approvals_needed": 1 },
+    "write_off": { "rule": "role", "roles": ["specialist"], "approvals_needed": 1 },
+    "demand_issue": { "rule": "role", "roles": ["specialist"], "approvals_needed": 1 },
+    "reply_issue": { "rule": "role", "roles": ["specialist"], "approvals_needed": 1 },
+    "settlement": {
+      "rule": "authority_limit",
+      "roles": [],
+      "approvals_needed": 1,
+      "note": "Any user whose authority_limit_minor covers the amount. Limits are a setting and are still undecided."
+    },
+    "legal_action": {
+      "rule": "role",
+      "roles": ["legal", "manager"],
+      "approvals_needed": 2,
+      "note": "Two approvals: one by a legal user and one by a manager."
+    },
+    "payment_mismatch": { "rule": "role", "roles": ["finance"], "approvals_needed": 1 }
+  }
+}

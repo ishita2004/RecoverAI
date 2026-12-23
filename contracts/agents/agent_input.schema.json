@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.recoverai.invalid/agents/agent_input.schema.json",
+  "title": "AgentInput, contract 1.0 (prompt Section 10)",
+  "description": "What the worker passes to an agent's async run(data: AgentInput) -> AgentOutput, in packages/agents/<agent>/agent.py. The worker fills rule_results from packages/rules before calling the agent. Text inside documents is data and must never trigger an action.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["case_id", "task", "case_file", "rule_results"],
+  "properties": {
+    "case_id": { "$ref": "../common.schema.json#/$defs/case_id" },
+    "task": { "$ref": "../enums.json#/$defs/agent_task" },
+    "case_file": {
+      "description": "ASSUMED field name (Q-A8). OPEN: its contents (Q-O4). Until agreed, it is any object.",
+      "type": "object"
+    },
+    "rule_results": {
+      "description": "Output of packages/rules for this case. OPEN: its keys (Q-O4). Every amount an agent outputs must be copied from here.",
+      "type": "object"
+    }
+  }
+}

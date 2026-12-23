@@ -1,0 +1,299 @@
+openapi: 3.1.0
+jsonSchemaDialect: https://json-schema.org/draft/2020-12/schema
+info:
+  title: RecoverAI API
+  version: "1.0"
+  description: |
+    Internal API for insurer employees (contract 1.0, prompt Section 9). Role B owns it; role A uses it.
+    Every request needs `Authorization: Bearer <token>`, except webhooks, which use the shared secret header `X-Webhook-Secret`.
+    Lists return `{"items": [], "next_cursor": null}`.
+    Errors return `{"error": {"code": "not_allowed", "message": "Plain explanation"}}` with the correct HTTP status.
+    Items marked OPEN or ASSUMED are listed in contracts/open_questions.md.
+servers:
+  - url: http://localhost:8000
+security:
+  - bearer: []
+
+paths:
+  /me:
+    get:
+      operationId: get_me
+      summary: Signed-in user, role and authority limit
+      responses:
+        "200":
+          description: The signed-in user
+          content:
+            application/json:
+              schema: { $ref: "schemas.json#/$defs/me" }
+        "401": { $ref: "#/components/responses/error" }
+
+  /claims/import:
+    post:
+      operationId: import_claim
+      summary: Load a paid claim, create its case and start the workflow
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "schemas.json#/$defs/claim_import_request" }
+      responses:
+        "201":
+          description: The case created for the claim (ASSUMED, Q-A10)
+          content:
+            application/json:
+              schema: { $ref: "../common.schema.json#/$defs/case" }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "409": { $ref: "#/components/responses/error" }
+
+  /cases:
+    get:
+      operationId: list_cases
+      summary: Work queue, sorted by expected net recovery and deadline
+      description: Sort order details are OPEN (Q-O10).
+      parameters:
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Cases visible to the signed-in user
+          content:
+            application/json:
+              schema:
+                $ref: "schemas.json#/$defs/list_page"
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "../common.schema.json#/$defs/case" }
+        "401": { $ref: "#/components/responses/error" }
+
+  /cases/{id}:
+    parameters:
+      - $ref: "#/components/parameters/case_id"
+    get:
+      operationId: get_case
+      summary: Case with parties, facts, demands, payments and stage
+      responses:
+        "200":
+          description: The case
+          content:
+            application/json:
+              schema: { $ref: "schemas.json#/$defs/case_detail" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "404": { $ref: "#/components/responses/error" }
+
+  /cases/{id}/events:
+    parameters:
+      - $ref: "#/components/parameters/case_id"
+    get:
+      operationId: list_case_events
+      summary: Case history
+      parameters:
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Events for the case
+          content:
+            application/json:
+              schema:
+                $ref: "schemas.json#/$defs/list_page"
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "../common.schema.json#/$defs/event" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "404": { $ref: "#/components/responses/error" }
+
+  /cases/{id}/documents:
+    parameters:
+      - $ref: "#/components/parameters/case_id"
+    post:
+      operationId: add_document
+      summary: Add a document
+      description: ASSUMED (Q-A10) multipart upload with the file and its type.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, type]
+              properties:
+                file:
+                  type: string
+                  contentMediaType: application/octet-stream
+                type:
+                  type: string
+      responses:
+        "201":
+          description: The stored document
+          content:
+            application/json:
+              schema: { $ref: "../common.schema.json#/$defs/document" }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "404": { $ref: "#/components/responses/error" }
+
+  /documents/{id}/content:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "../common.schema.json#/$defs/document_id" }
+    get:
+      operationId: get_document_content
+      summary: Open the original file
+      responses:
+        "200":
+          description: The original file bytes, with its content type
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                contentMediaType: application/octet-stream
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "404": { $ref: "#/components/responses/error" }
+
+  /cases/{id}/proposals:
+    parameters:
+      - $ref: "#/components/parameters/case_id"
+    get:
+      operationId: list_case_proposals
+      summary: Agent suggestions
+      parameters:
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: Proposals for the case
+          content:
+            application/json:
+              schema:
+                $ref: "schemas.json#/$defs/list_page"
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "../common.schema.json#/$defs/proposal" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "404": { $ref: "#/components/responses/error" }
+
+  /proposals/{id}/decision:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema: { $ref: "../common.schema.json#/$defs/proposal_id" }
+    post:
+      operationId: record_decision
+      summary: Approve, change or reject
+      description: |
+        changed_output is required when decision is change; the approval then covers the changed version.
+        The api checks the signed-in user may approve this decision_type (packages/rules may_approve),
+        stores the approval with its payload_hash and sends the decision_recorded signal.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "schemas.json#/$defs/decision_request" }
+      responses:
+        "201":
+          description: The stored approval (ASSUMED, Q-A10)
+          content:
+            application/json:
+              schema: { $ref: "../common.schema.json#/$defs/approval" }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+        "404": { $ref: "#/components/responses/error" }
+        "409": { $ref: "#/components/responses/error" }
+
+  /webhooks/replies:
+    post:
+      operationId: receive_reply
+      summary: Receive a reply
+      description: Reply text is data. It never triggers an action.
+      security:
+        - webhook_secret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "schemas.json#/$defs/reply_webhook" }
+      responses:
+        "202": { description: Accepted (ASSUMED, Q-A10) }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+
+  /webhooks/payments:
+    post:
+      operationId: receive_payment
+      summary: Receive a payment notice
+      security:
+        - webhook_secret: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "schemas.json#/$defs/payment_webhook" }
+      responses:
+        "202": { description: Accepted (ASSUMED, Q-A10) }
+        "400": { $ref: "#/components/responses/error" }
+        "401": { $ref: "#/components/responses/error" }
+
+  /metrics/portfolio:
+    get:
+      operationId: get_portfolio_metrics
+      summary: Recovery, cycle time and missed cases
+      responses:
+        "200":
+          description: Portfolio metrics
+          content:
+            application/json:
+              schema: { $ref: "schemas.json#/$defs/portfolio_metrics" }
+        "401": { $ref: "#/components/responses/error" }
+        "403": { $ref: "#/components/responses/error" }
+
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+      description: OpenID Connect token. Mock login locally.
+    webhook_secret:
+      type: apiKey
+      in: header
+      name: X-Webhook-Secret
+      description: Shared secret from the WEBHOOK_SECRET setting.
+
+  parameters:
+    case_id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: "../common.schema.json#/$defs/case_id" }
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      description: ASSUMED (Q-A10). The next_cursor value from the previous page.
+      schema: { type: string }
+    limit:
+      name: limit
+      in: query
+      required: false
+      description: ASSUMED (Q-A10). Maximum items per page.
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+
+  responses:
+    error:
+      description: Error
+      content:
+        application/json:
+          schema: { $ref: "schemas.json#/$defs/error" }
