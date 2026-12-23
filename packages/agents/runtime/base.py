@@ -79,6 +79,15 @@ def retry_feedback(problems: list[str]) -> Iterator[None]:
         _feedback.reset(token)
 
 
+def retry_feedback_text() -> str:
+    """Why the model's last answer was refused, to add to the user prompt ("" on a first try).
+
+    ask_model adds it automatically. Agents that build their own prompt and call
+    complete_json directly (e.g. negotiation) can append this to their prompt.
+    """
+    return _feedback_text()
+
+
 def _feedback_text() -> str:
     problems = _feedback.get()
     if not problems:

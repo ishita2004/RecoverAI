@@ -45,7 +45,8 @@ reader, detection, eligibility, liability, valuation, AI metrics. Negotiation an
 
 ```bash
 cd subrogation-recovery
-python -m pytest packages/agents/tests packages/documents/tests evals -q
+python -m pytest                     # everything (shared pytest.ini)
+python -m pytest packages/agents/tests packages/documents/tests evals -q   # Role C only
 python evals/run_evals.py            # add --live to use the configured model
 cd packages && python -m agents.demo
 ```
@@ -56,8 +57,37 @@ cd packages && python -m agents.demo
 |---|---|---|
 | Case file for C-1042 (loss date 2026-03-14, names, document text invented) | B (`packages/case_model`, `sample_data/`) | `packages/agents/fixtures/case_file_c1042.json` |
 | Rule results for C-1042 | D (`packages/rules`) | `packages/agents/fixtures/rule_results_c1042.json` |
-| `contracts/agent_output.schema.json` | B (`contracts/`) | `packages/agents/contract_mock/` (the contract test uses B's copy once it exists) |
 | Model answers | real model | `packages/agents/fixtures/model_answers_c1042.json`, used when `MODEL_BASE_URL` is not set |
+
+No longer mocked:
+- **Contracts:** `packages/agents/tests/test_contract.py` now checks against B's `contracts/agents/agent_output.schema.json` and `agent_input.schema.json` (contract 1.0), with B's valid and invalid examples. Our fixture matches B's `contracts/examples/sample_claim.json`. `contract_mock/` is used only when `contracts/` is absent.
+- **Worker:** D's worker calls the real agents through the orchestrator (`REAL_AGENTS`). My fixture rule results are still used by the agent tests, so they run without D's code.
+
+## Integration (branch `c/integrated-quality`)
+
+Combines `integrated-5-plus-2-agents` (C2's negotiation and payment, D's rules, worker and connectors), my `c/phase-3-agent-quality`, and B's `backend` (contracts 1.0).
+
+- One fix on my side: D's workflow test uses a fake model whose `complete_json` has no `schema` argument. `ask_model` now passes the strict schema only to clients that accept it (`accepts_schema`), so D's test needed no change.
+
+### Review of C2's changes to my files: approved
+
+| File | Verdict |
+|---|---|
+| `schemas.py`: `Demand`, `Offer`, `Payment`, extra `CaseFile` fields | Agreed. Matches Section 8. Field list still needs B's agreement (C2's CR-6). |
+| `orchestrator.py`: decision types for negotiation and payment | Agreed. Matches Section 7. |
+| `output_check.py`: blocked output may have an empty proposal | Agreed from my side. Needs all four (C2's CR-7); A must show the `blocked:` reason. |
+| `safety.py`: "ignore your rules" pattern | Agreed. |
+| tests and `pyproject.toml` | Agreed. |
+
+### Requests to C2 (negotiation)
+
+1. **Strict format and retry feedback.** Negotiation calls `complete_json` directly, so it gets neither. Please pass a strict schema (`answer_schema` in `runtime/base.py` shows the format; `accepts_schema(client)` tells you if the client takes one), and append `retry_feedback_text()` to your user prompt so a retry tells the model why it was refused.
+2. **Exact quotes.** The output check now warns when an evidence `fact` is not a word-for-word quote from its page. Negotiation builds evidence from `facts.value`. If a stored fact is a paraphrase, the output gets a warning (it is `needs_review` anyway). B and D should store facts as exact quotes.
+3. **Your open question** ("full match flagged for review: who reviews?"): I suggest the worker sends any `needs_review` output with no `decision_type` to the case owner (specialist). Needs D's and B's agreement.
+
+### Request to D
+
+- The fake model in `apps/worker/tests/test_workflow.py` (`SampleModel.complete_json`) could take `schema=None`, so the strict format is exercised end to end. Optional: it works without.
 
 ## Change requests (need all four to agree)
 
@@ -71,9 +101,9 @@ cd packages && python -m agents.demo
    Proposal: add this list to Section 11.
 2. **Case file shape (B, C).** The agents need the page text of each document. Proposal: the case file from `packages/case_model` includes `documents[].pages[]` as `{document_id, page, text}`. See `CaseFile` in `schemas.py`.
 3. **Document `type` values (A, B, C).** These are not fixed yet. Proposal: `claim_notes`, `policy`, `police_report`, `photo`, `repair_bill`, `witness_statement`, `policyholder_statement`, `email`, `letter`, `release`. The liability checklist depends on them.
-4. **`.env.example` (D).** Please add the optional settings `AGENT_MAX_ATTEMPTS`, `MODEL_TIMEOUT_SECONDS`, `WRITE_OFF_AT_OR_BELOW_MINOR`, `MODEL_AUTH`, `MODEL_API_VERSION`, `MODEL_RESPONSE_FORMAT`, `MODEL_HTTP_RETRIES`, `TESSERACT_CMD`, `OCR_LANGUAGES`, `OCR_AUTO_ROTATE` and `OCR_MIN_CONFIDENCE_PCT`.
-5. **Tesseract in the worker image (D).** The worker's Docker image needs the `tesseract-ocr` package (plus language packs if `OCR_LANGUAGES` is changed), so scanned PDFs can be read.
-6. **Where agent output is checked (D).** The orchestrator in `packages/agents/runtime` already runs the output check. D's worker can call the orchestrator, or call `check_output` itself. Please confirm which.
+4. **`.env.example` (D). Partly done:** `AGENT_MAX_ATTEMPTS`, `MODEL_TIMEOUT_SECONDS`, `TESSERACT_CMD` and `OCR_LANGUAGES` are there. Still to add: `MODEL_AUTH`, `MODEL_API_VERSION`, `MODEL_RESPONSE_FORMAT`, `MODEL_HTTP_RETRIES`, `WRITE_OFF_AT_OR_BELOW_MINOR`, `OCR_AUTO_ROTATE`, `OCR_MIN_CONFIDENCE_PCT`. For `MODEL_AUTH=entra`, the worker also needs `azure-identity` in `apps/worker/requirements.txt`.
+5. **Tesseract in the worker image (D). Resolved:** `apps/worker/Dockerfile` installs `tesseract-ocr`.
+6. **Where agent output is checked (D). Resolved:** D's worker calls the orchestrator, which runs the output check (`apps/worker/worker/agent_calls.py`).
 7. **OCR confidence in the case file (B).** `PageText` now has an optional `ocr_confidence_pct` (0 to 100, null for typed text). Please store it with the page text so the output check can use it.
 
 ## Open questions (business, not guessed)
