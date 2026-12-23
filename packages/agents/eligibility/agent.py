@@ -19,9 +19,9 @@ Status:
 from ..schemas import (
     AgentInput, AgentName, AgentOutput, AgentStatus, EligibilityProposal, Versions,
 )
-from ..runtime.base import EVIDENCE_FORMAT, Draft, ask_model, model_name, parse_draft
+from ..runtime.base import EVIDENCE_FORMAT, Draft, answer_schema, ask_model, model_name, parse_draft
 
-PROMPT_VERSION = "eligibility-1"
+PROMPT_VERSION = "eligibility-2"
 
 TASK = """\
 Decide whether the insurer may recover this loss from the third party.
@@ -40,6 +40,11 @@ ANSWER_FORMAT = {
     "evidence": EVIDENCE_FORMAT,
     "conflicts": ["each disagreement between documents"],
 }
+
+ANSWER_SCHEMA = answer_schema(
+    result={"type": "string", "enum": ["eligible", "not_eligible", "unclear"]},
+    clause={"type": ["string", "null"]},
+)
 
 LIMITATION_MISSING = (
     "The fixed rules give no time limit for this case. It is urgent: send it to legal today."
@@ -77,7 +82,7 @@ async def run(data: AgentInput) -> AgentOutput:
                       conflicts=[LIMITATION_PASSED])
 
     raw = await ask_model(PROMPT_VERSION, TASK, data.case_file, ANSWER_FORMAT,
-                          {"limitation_date": rules["limitation_date"]})
+                          {"limitation_date": rules["limitation_date"]}, schema=ANSWER_SCHEMA)
     draft = parse_draft(EligibilityDraft, raw)
 
     result = draft.result.strip().lower()

@@ -81,3 +81,29 @@ def test_unsupported_fact_is_a_warning(make_input):
     result = check_output(out, make_input(), AgentName.liability)
     assert result.ok
     assert result.warnings
+
+
+@pytest.mark.parametrize("fact, on_page", [
+    ("Third party failed to give way at the junction", True),
+    ("THIRD PARTY failed to give way, at the junction.", True),        # case and punctuation ignored
+    ("from the side road. Third party failed", True),                  # across a line break
+    ("Vehicle 2 entered ... failed to give way", True),                # cut with "..."
+    ("The third party did not give way", False),                       # paraphrase
+    ("failed to give way ... Vehicle 2 entered", False),               # parts out of order
+    ("give way at the junction quickly", False),                       # extra words
+])
+def test_facts_must_be_exact_quotes(make_input, fact, on_page):
+    out = _changed(GOOD, evidence=[{"document_id": "D-7", "page": 2, "fact": fact}])
+    result = check_output(out, make_input(), AgentName.liability)
+    assert result.ok
+    assert (not result.warnings) == on_page, result.warnings
+
+
+def test_low_ocr_confidence_is_a_warning(case_file, make_input):
+    page = case_file.document("D-7").pages[1]
+    case_file.document("D-7").pages[1] = page.model_copy(update={"ocr_confidence_pct": 41})
+
+    result = check_output(GOOD, make_input(case_file=case_file), AgentName.liability)
+
+    assert result.ok
+    assert any("low confidence (41%)" in w for w in result.warnings)

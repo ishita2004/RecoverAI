@@ -8,13 +8,16 @@ An output is rejected (errors) when it:
   copied from `rule_results`;
 - says `ready` without any evidence (valuation excepted: it rests on rules).
 
-An output gets a warning (it is kept, but goes to a person) when a cited fact
-does not seem to appear on the cited page.
+An output gets a warning (it is kept, but goes to a person) when:
+- a cited fact is not an exact quote from the cited page (case, punctuation
+  and line breaks are ignored);
+- the cited page was read by OCR with low confidence.
 
 The worker (Role D) runs the same check before storing a proposal. It can
 import `check_output` from here.
 """
 
+import os
 import re
 from dataclasses import dataclass, field
 from typing import Any
@@ -26,7 +29,11 @@ from .money import format_inr, rupee_amounts_in
 
 # Agents whose `ready` output does not need document evidence.
 _EVIDENCE_OPTIONAL = {AgentName.valuation, AgentName.payment}
-_MIN_WORD_OVERLAP = 0.5
+
+
+def ocr_min_confidence_pct() -> int:
+    """Below this OCR confidence, facts from the page go to a person (setting OCR_MIN_CONFIDENCE_PCT)."""
+    return int(os.environ.get("OCR_MIN_CONFIDENCE_PCT", "60"))
 
 
 @dataclass
@@ -83,14 +90,20 @@ def _check_evidence(output: AgentOutput, data: AgentInput,
             continue
         if not document.pages:
             continue  # page text not loaded yet; the document itself exists
-        page_text = case_file.page_text(item.document_id, item.page)
-        if page_text is None:
+        page = next((p for p in document.pages if p.page == item.page), None)
+        if page is None:
             errors.append(f"Evidence cites missing page {item.page} of {item.document_id}")
             continue
-        if _word_overlap(item.fact, page_text) < _MIN_WORD_OVERLAP:
+        if not is_quote_on_page(item.fact, page.text):
             warnings.append(
-                f"Could not confirm \"{item.fact}\" on {item.document_id} page {item.page}. "
-                "Please check the source."
+                f"Could not find the exact words \"{item.fact}\" on {item.document_id} page "
+                f"{item.page}. Please check the source."
+            )
+        confidence = page.ocr_confidence_pct
+        if confidence is not None and confidence < ocr_min_confidence_pct():
+            warnings.append(
+                f"{item.document_id} page {item.page} was read by OCR with low confidence "
+                f"({confidence}%). Please check the original."
             )
 
 
@@ -126,15 +139,27 @@ def _strings_in(value: Any) -> list[str]:
     return []
 
 
-def _words(text: str) -> set[str]:
-    return {w for w in re.findall(r"[a-z0-9]+", text.lower()) if len(w) >= 3}
+def _word_sequence(text: str) -> str:
+    """Lowercase words only, single-spaced: ignores case, punctuation and line breaks."""
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
 
 
-def _word_overlap(fact: str, page_text: str) -> float:
-    fact_words = _words(fact)
-    if not fact_words:
-        return 0.0
-    return len(fact_words & _words(page_text)) / len(fact_words)
+def is_quote_on_page(fact: str, page_text: str) -> bool:
+    """True when the fact's words appear on the page, in the same order.
+
+    A quote cut with "..." counts when every part is on the page, in order.
+    """
+    page = " " + _word_sequence(page_text) + " "
+    position = 0
+    parts = [p for p in re.split(r"\.{3}|…", fact) if _word_sequence(p)]
+    if not parts:
+        return False
+    for part in parts:
+        found = page.find(" " + _word_sequence(part) + " ", position)
+        if found < 0:
+            return False
+        position = found + 1
+    return True
 
 
 def _short(exc: ValidationError) -> str:

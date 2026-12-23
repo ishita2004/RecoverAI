@@ -41,7 +41,11 @@ tests/
 - **Agents never call each other.** The orchestrator runs one agent per stage against
   the case file. It does not use the model and does not move the case to the next stage.
 - **Every fact has a source.** Evidence that cites a missing document or page is
-  rejected. A fact that cannot be found on its page is sent to a person.
+  rejected. A fact must be an exact quote from its page (case, punctuation and line
+  breaks are ignored). If it is not, or the page was read by OCR with low confidence,
+  the output goes to a person.
+- **Missed cases.** If detection finds no recovery chance but a page uses words like
+  "hit by" or "failed to give way", the output goes to a person with those pages listed.
 - **Documents are data.** Documents are wrapped in tags marked as data. Text that reads
   like an instruction is flagged as a conflict and sent to a person.
 - **Conflicts are shown.** Agents list disagreements in `conflicts` and do not choose a
@@ -57,10 +61,40 @@ cd packages && python -m agents.demo                 # offline demo on C-1042
 python -m agents.demo --scanned --save-scans scans   # same, from scanned PDFs read with OCR
 ```
 
-To use a real model, set `MODEL_BASE_URL`, `MODEL_API_KEY` and `MODEL_NAME` (see
-`.env.example`). Optional settings: `AGENT_MAX_ATTEMPTS` (default 2),
-`MODEL_TIMEOUT_SECONDS` (default 60), `WRITE_OFF_AT_OR_BELOW_MINOR` (default 0,
-provisional).
+## Model connection
+
+Any provider with an OpenAI-compatible `/chat/completions` endpoint works.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MODEL_BASE_URL` | none | e.g. `https://<provider>/v1`, or Azure `https://<resource>.openai.azure.com/openai/v1` |
+| `MODEL_API_KEY` | none | the key (not needed with `MODEL_AUTH=entra`) |
+| `MODEL_NAME` | `configured-model` | model name; on Azure, the deployment name |
+| `MODEL_AUTH` | `bearer` | `bearer`, `api-key` (Azure keys) or `entra` (Microsoft Entra ID, needs `azure-identity`) |
+| `MODEL_API_VERSION` | none | adds `?api-version=` for older Azure deployment URLs |
+| `MODEL_RESPONSE_FORMAT` | `json_schema` | strict answer format; use `json_object` if the provider has no schema support |
+| `MODEL_HTTP_RETRIES` | 3 | extra tries when the provider is busy (429) or down (5xx), honouring `Retry-After` |
+| `MODEL_TIMEOUT_SECONDS` | 60 | per request |
+| `AGENT_MAX_ATTEMPTS` | 2 | tries per agent run; each retry tells the model why its answer was refused |
+| `WRITE_OFF_AT_OR_BELOW_MINOR` | 0 | provisional write-off threshold (open question) |
+| `OCR_MIN_CONFIDENCE_PCT` | 60 | facts from OCR pages below this go to a person |
+
+Azure OpenAI examples:
+
+```bash
+# newer v1 endpoint, API key
+MODEL_BASE_URL=https://<resource>.openai.azure.com/openai/v1
+MODEL_AUTH=api-key
+MODEL_NAME=<deployment>
+
+# older deployment URL
+MODEL_BASE_URL=https://<resource>.openai.azure.com/openai/deployments/<deployment>
+MODEL_API_VERSION=<api version>
+MODEL_AUTH=api-key
+
+# no key at all: managed identity in Azure, or `az login` locally
+MODEL_AUTH=entra
+```
 
 ## For the worker (Role D)
 

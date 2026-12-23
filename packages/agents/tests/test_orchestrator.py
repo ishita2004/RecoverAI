@@ -43,6 +43,21 @@ def test_retries_after_a_made_up_source(answers, orchestrator, make_input):
     assert len(client.calls) == 2
     assert out.proposal["third_party_fault_pct"] == 70
     assert orchestrator.metrics.rejections["liability"] == 1
+    # The second try tells the model what was wrong with the first.
+    assert "refused" not in client.calls[0]["user"]
+    assert "Your previous answer was refused" in client.calls[1]["user"]
+    assert "missing document D-99" in client.calls[1]["user"]
+
+
+def test_draft_error_is_told_to_the_model(answers, orchestrator, make_input):
+    client = ScriptedModelClient({"valuation": [{"risks": "We get ₹2,00,000.", "evidence": [], "conflicts": []},
+                                                answers["valuation"]]})
+    set_model_client(client)
+    try:
+        run(orchestrator.run(AgentName.valuation, make_input()))
+    finally:
+        set_model_client(None)
+    assert "contains numbers" in client.calls[1]["user"]
 
 
 def test_fails_after_all_attempts(answers, orchestrator, make_input):

@@ -21,6 +21,15 @@ reader, detection, eligibility, liability, valuation, AI metrics. Negotiation an
   - has a `*_minor` amount or ₹ amount that is not in `rule_results`.
 - `packages/documents/`: page text from text files, typed PDFs (pypdf), scanned PDFs (Tesseract OCR on each page's images) and images (Tesseract), plus a SHA-256 checksum. Pages where OCR finds nothing are listed by `pages_needing_ocr`.
 - A test runs a scanned police report through OCR and the liability agent, and checks that the cited fact is found on the OCR text of page 2.
+- Quality improvements (branch `c/phase-3-agent-quality`):
+  - **Azure ready:** `MODEL_AUTH` = `bearer`, `api-key` (Azure keys) or `entra` (Microsoft Entra ID token, no key); `MODEL_API_VERSION` for older Azure deployment URLs.
+  - **Strict answer format:** every agent sends a JSON schema (`MODEL_RESPONSE_FORMAT=json_schema`). Use `json_object` for providers without schema support.
+  - **Retries with feedback:** a refused answer's reasons (e.g. "cites missing document D-99") are told to the model on the next try.
+  - **Busy provider:** waits and retries on 429 and 5xx, honouring `Retry-After` (capped at 30 s); up to `MODEL_HTTP_RETRIES`.
+  - **Exact quotes:** every fact must be a word-for-word quote from its page, or the output goes to a person.
+  - **Detection safety net:** a "no recovery" answer on pages with words like "hit by" or "failed to give way" goes to a person (negated phrases such as "no other vehicle" are ignored).
+  - **OCR:** image cleanup (phone rotation, grey scale, enlarging, noise, contrast, sideways pages) and `ocr_confidence_pct` per page. Facts from pages below `OCR_MIN_CONFIDENCE_PCT` go to a person.
+  - Prompt versions are now `detection-2`, `eligibility-2`, `liability-2`, `valuation-2`.
 - `evals/`: 11 cases covering:
   - the sample claim;
   - a single-vehicle accident;
@@ -62,9 +71,10 @@ cd packages && python -m agents.demo
    Proposal: add this list to Section 11.
 2. **Case file shape (B, C).** The agents need the page text of each document. Proposal: the case file from `packages/case_model` includes `documents[].pages[]` as `{document_id, page, text}`. See `CaseFile` in `schemas.py`.
 3. **Document `type` values (A, B, C).** These are not fixed yet. Proposal: `claim_notes`, `policy`, `police_report`, `photo`, `repair_bill`, `witness_statement`, `policyholder_statement`, `email`, `letter`, `release`. The liability checklist depends on them.
-4. **`.env.example` (D).** Please add the optional settings `AGENT_MAX_ATTEMPTS`, `MODEL_TIMEOUT_SECONDS`, `WRITE_OFF_AT_OR_BELOW_MINOR`, `TESSERACT_CMD` and `OCR_LANGUAGES`.
+4. **`.env.example` (D).** Please add the optional settings `AGENT_MAX_ATTEMPTS`, `MODEL_TIMEOUT_SECONDS`, `WRITE_OFF_AT_OR_BELOW_MINOR`, `MODEL_AUTH`, `MODEL_API_VERSION`, `MODEL_RESPONSE_FORMAT`, `MODEL_HTTP_RETRIES`, `TESSERACT_CMD`, `OCR_LANGUAGES`, `OCR_AUTO_ROTATE` and `OCR_MIN_CONFIDENCE_PCT`.
 5. **Tesseract in the worker image (D).** The worker's Docker image needs the `tesseract-ocr` package (plus language packs if `OCR_LANGUAGES` is changed), so scanned PDFs can be read.
 6. **Where agent output is checked (D).** The orchestrator in `packages/agents/runtime` already runs the output check. D's worker can call the orchestrator, or call `check_output` itself. Please confirm which.
+7. **OCR confidence in the case file (B).** `PageText` now has an optional `ocr_confidence_pct` (0 to 100, null for typed text). Please store it with the page text so the output check can use it.
 
 ## Open questions (business, not guessed)
 
