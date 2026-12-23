@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api, ApiError, getToken, setToken, usingMock } from './api/client';
+import { api, ApiError, getToken, mockLogin, setToken, usingMock } from './api/client';
 import type { User } from './api/types';
 import { go, useRoute } from './hooks';
 import { ADMIN } from './pages/Admin';
@@ -34,6 +34,6 @@ export function App() {
       <nav aria-label="Main">{nav.map(([path, name]) => <button key={path} aria-current={path === page || (path === '' && page === 'cases') ? 'page' : undefined} onClick={() => go(path)}>{name}</button>)}</nav>
       <div className="who"><span>{user.name}, {user.role}</span><button className="link" onClick={() => { setToken(null); setUser(null); go(''); }}>Sign out</button></div></header>
     <main>{page === 'cases' && id ? <CasePage key={id} id={id} /> : page === 'new-claim' ? <NewClaim /> : page === 'results' ? <Results /> : AdminPage ? <AdminPage /> : page === '' ? <Queue /> : <p>This page does not exist. <a href="#/">Go to the queue</a></p>}</main>
-    {usingMock && <div className="mock">Mock API with invented data. Changes are lost when you refresh.</div>}
+    {mockLogin && <div className="mock">{usingMock ? 'Mock API with invented data. Changes are lost when you refresh.' : 'Connected to the API on this computer. Invented data only.'}</div>}
   </>;
 }

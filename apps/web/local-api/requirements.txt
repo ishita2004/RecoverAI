@@ -1,0 +1,7 @@
+-r ../../worker/requirements.txt
+-r ../../connectors/requirements.txt
+python-multipart>=0.0.9
+# only for test_server.py
+pytest
+jsonschema
+referencing

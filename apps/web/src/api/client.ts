@@ -1,9 +1,11 @@
 import { mockFetch } from './mock';
-import type { Approval, Case, CaseDetail, CaseDocument, CaseEvent, ClaimImport, DecisionRequest, Page, Proposal, User } from './types';
+import type { Activity, Approval, Case, CaseDetail, CaseDocument, CaseEvent, ClaimImport, DecisionRequest, Page, PortfolioMetrics, Proposal, User, Valuation } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
 export const usingMock = API_URL === '';
+/** A local API accepts the mock users too. A real server never shows them. */
+export const mockLogin = usingMock || ['localhost', '127.0.0.1'].includes(new URL(API_URL).hostname);
 
 const TOKEN_KEY = 'recoverai_token';
 export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
@@ -34,6 +36,8 @@ const get = async <T>(path: string) => (await (await send(path)).json()) as T;
 const post = async <T>(path: string, body: object) => (await (await send(path, { method: 'POST', body: JSON.stringify(body) })).json()) as T;
 const id = encodeURIComponent;
 
+const optional = <T>(request: Promise<T>) => request.catch((e: unknown) => { if (e instanceof ApiError && e.status === 404) return null; throw e; });
+
 /** Follows next_cursor until the list is complete. */
 async function all<T>(path: string): Promise<T[]> {
   const items: T[] = [];
@@ -61,5 +65,8 @@ export const api = {
     return (await (await send(`/cases/${id(c)}/documents`, { method: 'POST', body: form })).json()) as CaseDocument;
   },
   documentContent: async (d: string) => (await send(`/documents/${id(d)}/content`)).blob(),
-  metrics: () => get<Record<string, unknown>>('/metrics/portfolio'),
+  metrics: () => get<Partial<PortfolioMetrics>>('/metrics/portfolio'),
+  // Proposed endpoints: null when this API does not have them.
+  valuation: (c: string) => optional(get<Valuation>(`/cases/${id(c)}/valuation`)),
+  activity: (c: string) => optional(get<Activity>(`/cases/${id(c)}/activity`)),
 };

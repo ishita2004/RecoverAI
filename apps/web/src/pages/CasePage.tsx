@@ -1,61 +1,92 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Evidence } from '../api/types';
+import { AgentView } from '../components/AgentView';
+import { CaseStory } from '../components/CaseStory';
 import { DocumentUpload } from '../components/DocumentUpload';
 import { DocumentViewer } from '../components/DocumentViewer';
-import { ProposalCard } from '../components/ProposalCard';
-import { Facts, Status, Steps, Table } from '../components/ui';
+import { MoneyPicture } from '../components/MoneyPicture';
+import { BlockedCard, ProposalCard, type Draft } from '../components/ProposalCard';
+import { Facts, Status, Table } from '../components/ui';
 import { AGENTS, inr, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
 
 const TABS = { decision: 'Evidence and decision', money: 'Money', history: 'History' };
 
+/** Loads the money picture again whenever `version` changes, which happens when the case changes. */
+function Picture({ id, version, stopped }: { id: string; version: string; stopped: boolean }) {
+  const { data, error, reload } = useLoad(useCallback(() => api.valuation(id), [id, version]));
+  return error ? <Status error={error} retry={reload} /> : data && <MoneyPicture valuation={data} stopped={stopped} />;
+}
+
 export function CasePage({ id }: { id: string }) {
+  const loading = useRef(false);
   const { data, error, reload } = useLoad(useCallback(async () => {
-    const [c, proposals, events] = await Promise.all([api.case(id), api.proposals(id), api.events(id)]);
-    return { c, proposals, events };
-  }, [id]));
+    loading.current = true;
+    try {
+      const [c, proposals, events, activity] = await Promise.all([api.case(id), api.proposals(id), api.events(id), api.activity(id)]);
+      return { c, proposals, events, activity };
+    } finally { loading.current = false; }
+  }, [id]), ({ c, activity }) => !activity?.running && c.stage !== 'closed' && c.stage !== 'stopped');
+  // While an agent works, look every second. A slow answer is never cut off by the next question.
+  const running = !!data?.activity?.running;
+  useEffect(() => {
+    if (!running) return;
+    const t = setInterval(() => { if (!document.hidden && !loading.current) reload(); }, 1000);
+    return () => clearInterval(t);
+  }, [running, reload]);
   const [tab, setTab] = useState<keyof typeof TABS>('decision');
   const [chosen, setChosen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Evidence | null>(null);
+  const drafts = useRef<Record<string, Draft>>({}); // Typed text for each suggestion, kept while another one is shown.
   const [message, setMessage] = useState<string | null>(null);
 
   const back = <a className="link" href="#/">Back to queue</a>;
   if (!data) return <>{back}<Status error={error} retry={reload} /></>;
-  const { c, proposals, events } = data;
+  const { c, proposals, events, activity } = data;
   const current = proposals.find((p) => p.id === chosen) ?? proposals.find((p) => p.status === 'pending') ?? proposals.at(-1);
   const source = picked ?? current?.output.evidence[0] ?? null;
+  const names = Object.fromEntries(c.parties.map((p) => [p.id, p.insurer ? `${p.name}, ${p.insurer}` : p.name]));
   const name = c.parties.find((p) => p.role === 'third_party')?.name;
+
+  const show = (p: string) => { setChosen(p); setPicked(null); setMessage(null); setTab('decision'); };
+
+  // The decision buttons are gone now, so take the person to the agents to see what happens next.
+  const decided = (text: string) => {
+    setMessage(text); setChosen(null); setPicked(null); reload();
+    const agents = document.querySelector<HTMLElement>('.agents');
+    agents?.focus({ preventScroll: true });
+    agents?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  };
 
   return <>{back}
     <h1 style={{ marginTop: 10 }}>{c.id}{name && `, ${name}`}</h1>
-    <p className="muted">Claim {c.claim_id}. Step: {stepName(c.stage)}. {c.limitation_date ? `Time limit ${c.limitation_date}.` : 'Time limit not known, so this is urgent for legal.'}</p>
+    <p className="muted">Claim {c.claim_id}. Step: {stepName(c.stage)}. {c.limitation_date ? `Time limit ${c.limitation_date}.` : proposals.length || activity?.running ? 'Time limit not known, so this is urgent for legal.' : 'Time limit not checked yet.'}</p>
     {c.stop_reason && <p className="notice">{c.stop_reason}</p>}
     {error && <div className="error" role="alert">{error}</div>}
-    <Steps stage={c.stage} />
+    <AgentView c={c} proposals={proposals} activity={activity} shown={current} onShow={show} />
     <div className="tabs" role="tablist">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{TABS[t]}</button>)}</div>
     {message && <div className="ok" role="status">{message}</div>}
 
-    {tab === 'decision' && <>
+    {/* Kept on the page while another tab is open, so text typed in the letter or reason is not lost. */}
+    <div hidden={tab !== 'decision'}>
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
-        {current ? <ProposalCard key={current.id + current.status} proposal={current} source={source} onSource={setPicked} onDecided={(m) => { setMessage(m); setChosen(null); setPicked(null); reload(); }} />
-          : <section className="panel"><h2>No suggestions yet</h2><p className="muted">The agents have not finished reading this case.</p></section>}
+        {current?.output.status === 'blocked' ? <BlockedCard proposal={current} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} />
+          : <section className="panel"><h2>No suggestions yet</h2><p className="muted">No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></section>}
       </div>
-      {proposals.length > 1 && <div className="panel"><h2>All suggestions</h2><Table head={['Agent', 'Suggestion', 'State', '']}>
-        {proposals.map((p) => <tr key={p.id}><td>{AGENTS[p.agent]}</td><td className="id">{p.id}</td><td><span className={`tag ${p.status === 'pending' ? 'wait' : p.status === 'rejected' ? 'bad' : ''}`}>{p.status === 'not_required' ? 'No decision needed' : words(p.status)}</span></td>
-          <td>{p === current ? 'Showing' : <button className="link" onClick={() => { setChosen(p.id); setPicked(null); setMessage(null); }}>Show {p.id}</button>}</td></tr>)}</Table></div>}
+      {proposals.length > 1 && <details className="panel all"><summary>All {proposals.length} suggestions</summary><Table head={['Agent', 'Suggestion', 'State', '']}>
+        {proposals.map((p) => <tr key={p.id}><td>{AGENTS[p.agent]}</td><td className="id">{p.id}</td><td><span className={`tag ${p.status === 'pending' ? 'wait' : p.status === 'rejected' || p.output.status === 'blocked' ? 'bad' : ''}`}>{p.output.status === 'blocked' ? 'Blocked' : p.status === 'not_required' ? 'No decision needed' : words(p.status)}</span></td>
+          <td>{p === current ? 'Showing' : <button className="link" onClick={() => show(p.id)}>Show {p.id}</button>}</td></tr>)}</Table></details>}
       <DocumentUpload caseId={c.id} onAdded={reload} />
-    </>}
+    </div>
 
     {tab === 'money' && <>
-      <div className="panel"><Facts items={[['Recoverable', inr(c.recoverable_minor)], ['Expected net', inr(c.expected_net_minor)], ['Recovered so far', inr(c.recovered_minor)], ["Other side's fault", c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`]]} />
-        <p className="muted small" style={{ margin: '16px 0 0' }}>These amounts come from the fixed rules, not from the AI.</p></div>
+      <Picture id={c.id} version={JSON.stringify([c, proposals.at(-1)?.id])} stopped={c.stage === 'stopped'} />
+      <div className="panel"><Facts items={[['Still recoverable', inr(c.recoverable_minor)], ...(c.stage === 'closed' ? [] : [['Expected net', inr(c.expected_net_minor)] as [string, string]]), ['Recovered so far', inr(c.recovered_minor)], ["Other side's fault", c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`]]} /></div>
       <div className="panel"><h2>Demands</h2>{c.demands.length ? <Table head={['Demand', 'Status', 'Sent (UTC)', '#Amount']}>{c.demands.map((d) => <tr key={d.id}><td className="id">{d.id}</td><td>{words(d.status)}</td><td className="id">{d.sent_at ? time(d.sent_at) : 'Not sent'}</td><td className="num">{inr(d.amount_minor)}</td></tr>)}</Table> : <p className="muted">No demand yet.</p>}</div>
       <div className="panel"><h2>Payments</h2>{c.payments.length ? <Table head={['Payment', 'Bank reference', 'Match', '#Amount']}>{c.payments.map((p) => <tr key={p.id}><td className="id">{p.id}</td><td className="id">{p.bank_reference}</td><td>{words(p.match_status)}</td><td className="num">{inr(p.amount_minor)}</td></tr>)}</Table> : <p className="muted">No payment yet.</p>}</div></>}
 
-    {tab === 'history' && <div className="panel" style={{ padding: '4px 8px' }}><Table head={['Time (UTC)', 'Who', 'What happened', 'Details']}>
-      {events.map((e) => <tr key={e.id}><td className="id">{time(e.created_at)}</td><td>{e.actor in AGENTS ? `${AGENTS[e.actor as keyof typeof AGENTS]} agent` : e.actor}</td><td>{words(e.action)}</td>
-        <td className="small">{Object.entries(e.details).map(([k, v]) => `${words(k)}: ${k.endsWith('_minor') && typeof v === 'number' ? inr(v) : typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join('. ')}</td></tr>)}</Table></div>}
+    {tab === 'history' && <CaseStory c={c} proposals={proposals} events={events} />}
   </>;
 }

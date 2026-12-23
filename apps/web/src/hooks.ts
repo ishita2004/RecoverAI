@@ -14,7 +14,8 @@ export function useRoute(): string[] {
 export const go = (path: string) => { window.location.hash = `/${path}`; };
 
 /** Loads data from the API. `load` must be stable, so wrap it in useCallback when it uses props. */
-export function useLoad<T>(load: () => Promise<T>) {
+/** With `pollWhile`, it loads again every 2 seconds for as long as that returns true, for example while an agent is working. */
+export function useLoad<T>(load: () => Promise<T>, pollWhile?: (data: T) => boolean) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [turn, setTurn] = useState(0);
@@ -23,5 +24,11 @@ export function useLoad<T>(load: () => Promise<T>) {
     load().then((d) => { if (live) { setData(d); setError(null); } }, (e: Error) => { if (live) setError(e.message); });
     return () => { live = false; };
   }, [load, turn]);
+  const polling = data !== null && !!pollWhile?.(data);
+  useEffect(() => {
+    if (!polling) return;
+    const t = setInterval(() => { if (!document.hidden) setTurn((n) => n + 1); }, 2000);
+    return () => clearInterval(t);
+  }, [polling]);
   return { data, error, reload: useCallback(() => setTurn((t) => t + 1), []) };
 }

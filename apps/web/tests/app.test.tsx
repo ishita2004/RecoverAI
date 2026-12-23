@@ -33,7 +33,7 @@ test('specialist confirms the fault split, then approves the demand letter', asy
   expect(screen.getByText('₹1,26,000', { selector: 'dd' })).toBeTruthy();
   await userEvent.click(send);
   await userEvent.click(await screen.findByRole('tab', { name: 'Money' }));
-  expect(await screen.findByText('₹67,600')).toBeTruthy();
+  expect((await screen.findAllByText('₹67,600')).length).toBeGreaterThan(0);
   expect(await screen.findByText('Sent')).toBeTruthy();
 });
 
@@ -87,6 +87,17 @@ test('admin sees the four admin pages, each marked as sample data', async () => 
     await screen.findByRole('heading', { name, level: 1 });
     expect(screen.getByText(/^Sample data/)).toBeTruthy();
   }
+});
+
+test('a blocked agent with an empty proposal shows its reason and no buttons', async () => {
+  const [p] = await (async () => { sessionStorage.setItem('recoverai_token', 'mock-U-1'); return api.proposals('C-1042'); })();
+  sessionStorage.clear();
+  const blocked = { ...p, output: { ...p.output, status: 'blocked', proposal: {}, evidence: [], conflicts: ['blocked: No AI model is connected'] } } as unknown as typeof p;
+  vi.spyOn(api, 'proposals').mockResolvedValue([blocked]);
+  await signIn('Asha Menon, specialist');
+  await openCase('C-1042');
+  expect(await screen.findByText('No AI model is connected')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull();
 });
 
 test('document text is never run as HTML', async () => {

@@ -12,7 +12,7 @@ export function DocumentViewer({ source }: { source: Evidence }) {
   }, [source.document_id]);
   const { data, error, reload } = useLoad(load);
   const [page, setPage] = useState(source.page);
-  useEffect(() => setPage(source.page), [source]);
+  useEffect(() => setPage(source.page), [source.document_id, source.page, source.fact]);
 
   // Only PDFs and images are shown in the page. Any other type is offered as a download.
   const safe = data && (data.blob.type === 'application/pdf' || /^image\/(png|jpeg|webp|gif)$/.test(data.blob.type));
@@ -28,7 +28,7 @@ export function DocumentViewer({ source }: { source: Evidence }) {
     const marked = page === source.page && at >= 0;
     body = <>
       <div className="page">{marked ? <>{text.slice(0, at)}<mark>{text.slice(at, at + source.fact.length)}</mark>{text.slice(at + source.fact.length)}</> : text}</div>
-      {page === source.page && !marked && <p className="notice" style={{ marginTop: 12 }}>The quoted words were not found on this page. Please check the original.</p>}
+      {page === source.page && !marked && <p className="notice" style={{ marginTop: 12 }}>These exact words are not on this page. The agent may have shortened them, so please read the original.</p>}
       {pages.length > 1 && <div className="pager"><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button>
         <span>Page {page} of {pages.length}</span><button className="btn" disabled={page >= pages.length} onClick={() => setPage(page + 1)}>Next page</button></div>}
     </>;

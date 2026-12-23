@@ -1,11 +1,4 @@
 import type { ReactNode } from 'react';
-import type { Stage } from '../api/types';
-import { stepIndex, STEPS } from '../format';
-
-export function Steps({ stage }: { stage: Stage }) {
-  const at = stepIndex(stage);
-  return <ol className="track">{STEPS.map((n, i) => <li key={n} className={i < at ? 'done' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}>{n}</li>)}</ol>;
-}
 
 export function Table({ head, children }: { head: string[]; children: ReactNode }) {
   // A heading that starts with # is a number column.

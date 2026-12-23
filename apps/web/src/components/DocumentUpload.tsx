@@ -23,7 +23,7 @@ export function DocumentUpload({ caseId, onAdded }: { caseId: string; onAdded?: 
     <div className="form"><div><label htmlFor="file">File (PDF, image or text)</label><input id="file" name="file" type="file" className="field" accept="application/pdf,image/*,text/plain" /></div>
       <div><label htmlFor="type">What is it?</label><input id="type" name="type" className="field" list="doc-types" placeholder="For example, police report" />
         {/* The list of types is still open (Q-O5), so other names are allowed. */}
-        <datalist id="doc-types"><option value="claim notes" /><option value="police report" /></datalist></div></div>
+        <datalist id="doc-types">{['claim notes', 'police report', 'policy', 'photo', 'repair bill', 'witness statement', 'policyholder statement'].map((t) => <option key={t} value={t} />)}</datalist></div></div>
     {state && <div className={state.ok ? 'ok' : 'error'} role={state.ok ? 'status' : 'alert'}>{state.text}</div>}
     <button className="btn" disabled={busy} style={{ marginTop: 14 }}>Add document</button></form>;
 }

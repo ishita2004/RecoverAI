@@ -35,7 +35,7 @@ export function NewClaim() {
     setBusy(false);
   }
 
-  if (created) return <><h1>Case {created.id} was created</h1><p className="muted">Now add the claim notes and any proof, such as the police report.</p>
+  if (created) return <><h1>Case {created.id} was created</h1><p className="muted">Add the claim notes, the policy and any proof, such as the police report. Add them all now: the agents start reading shortly after the last one.</p>
     <DocumentUpload caseId={created.id} /><a className="btn main" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 12 }} href={`#/cases/${created.id}`}>Open the case</a></>;
 
   return <><a className="link" href="#/">Back to queue</a><h1 style={{ marginTop: 10 }}>New claim</h1><p className="muted">Load a claim we have already paid. Use invented data only.</p>

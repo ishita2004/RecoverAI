@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { api, setToken, usingMock } from '../api/client';
+import { api, setToken, mockLogin } from '../api/client';
 import { users } from '../api/mockData';
 import type { User } from '../api/types';
 import { STEPS } from '../format';
@@ -8,7 +8,7 @@ const ABOUT = ['The clue in one line of a long report', 'Whether we have the rig
 
 export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
   const [step, setStep] = useState(0);
-  const [token, setText] = useState(usingMock ? `mock-${users[0].id}` : '');
+  const [token, setText] = useState(mockLogin ? `mock-${users[0].id}` : '');
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     if (window.matchMedia?.('(prefers-reduced-motion:reduce)').matches) return;
@@ -28,7 +28,7 @@ export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
       <ol className="steps">{STEPS.map((n, i) => <li key={n} className={i === step ? 'on' : ''}>{n}<span>{ABOUT[i]}</span></li>)}</ol></section>
     <form onSubmit={submit}><span className="id">Employees only</span>
       <div><h2 className="big" style={{ marginBottom: 20 }}>Sign in</h2>
-        {usingMock ? <><label htmlFor="user">Mock user</label>
+        {mockLogin ? <><label htmlFor="user">Mock user</label>
           <select id="user" value={token} onChange={(e) => setText(e.target.value)}>{users.map((u) => <option key={u.id} value={`mock-${u.id}`}>{u.name}, {u.role}</option>)}</select>
           <p className="muted small" style={{ marginTop: 10 }}>The real app will use your company account, so there is no password here.</p></>
           : <><label htmlFor="token">Test token from the API</label><input id="token" className="field" type="password" autoComplete="off" value={token} onChange={(e) => setText(e.target.value)} required />

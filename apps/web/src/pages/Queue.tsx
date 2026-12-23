@@ -15,7 +15,7 @@ async function load(): Promise<{ c: Case; waiting?: Proposal }[]> {
 }
 
 export function Queue() {
-  const { data, error, reload } = useLoad(load);
+  const { data, error, reload } = useLoad(load, (rows) => rows.some((r) => r.c.stage !== 'closed' && r.c.stage !== 'stopped' && !r.waiting));
   const [onlyWaiting, setOnlyWaiting] = useState(false);
   if (!data) return <Status error={error} retry={reload} />;
   const first = data.find((x) => x.waiting);
@@ -31,8 +31,8 @@ export function Queue() {
     <div className="filters"><button aria-pressed={!onlyWaiting} onClick={() => setOnlyWaiting(false)}>All cases</button><button aria-pressed={onlyWaiting} onClick={() => setOnlyWaiting(true)}>Needs a decision</button></div>
     <div className="panel" style={{ padding: '4px 8px' }}><Table head={['Case', 'Claim', 'Step', 'Waiting for', 'Time limit', '#Recoverable', '#Expected net']}>
       {rows.map(({ c, waiting }) => <tr key={c.id}><td><a className="link id" href={`#/cases/${c.id}`}>{c.id}</a></td><td className="id">{c.claim_id}</td><td>{stepName(c.stage)}</td>
-        <td>{waiting ? <span className="tag wait">{DECISIONS[waiting.decision_type!]}</span> : <span className="muted">No decision</span>}</td>
+        <td>{waiting ? <span className="tag wait">{DECISIONS[waiting.decision_type!]}</span> : <span className="muted">{c.stage === 'closed' || c.stage === 'stopped' ? 'Finished' : 'No decision yet'}</span>}</td>
         <td>{c.limitation_date ? <span className="id">{c.limitation_date}</span> : <span className="tag bad">Not known</span>}</td>
-        <td className="num">{inr(c.recoverable_minor)}</td><td className="num">{inr(c.expected_net_minor)}</td></tr>)}
+        <td className="num">{inr(c.recoverable_minor)}</td><td className="num">{c.expected_net_minor === null && (c.stage === 'closed' || c.stage === 'stopped') ? <span className="muted">Finished</span> : inr(c.expected_net_minor)}</td></tr>)}
     </Table>{rows.length === 0 && <p className="muted" style={{ padding: 12 }}>No cases to show.</p>}</div></>;
 }

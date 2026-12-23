@@ -55,3 +55,42 @@ export interface ClaimImport {
   paid_minor: number; deductible_minor: number; salvage_minor: number; currency: 'INR';
 }
 export interface Page<T> { items: T[]; next_cursor: string | null }
+
+// ---------------------------------------------------------------------------------------------
+// PROPOSED by role A, not in contract 1.0. The app hides these parts if the API answers 404.
+// Every amount and every number of days is calculated by the API, never in the browser.
+
+/** GET /cases/{id}/valuation: how the paid amount becomes the expected recovery, one bar per line. */
+export interface ValuationLine {
+  key: 'paid' | 'deductible' | 'salvage' | 'loss' | 'our_share' | 'recovered' | 'recoverable' | 'chance' | 'remaining_cost' | 'expected_net';
+  /** 'total' bars start at zero; 'change' bars go from from_minor to to_minor. */
+  kind: 'total' | 'change';
+  /** Signed: negative when the line takes money away. */
+  amount_minor: number;
+  from_minor: number;
+  to_minor: number;
+}
+/** Before the fault split is approved, only the lines up to 'loss' are present and fault_pct is null. */
+export interface Valuation { case_id: string; currency: 'INR'; fault_pct: number | null; probability_pct: number | null; lines: ValuationLine[] }
+
+export interface ReadDocument { id: string; type: string }
+/** GET /cases/{id}/activity: what the agents are doing and did, oldest run first. */
+export interface AgentRun { agent: Agent; proposal_id: string; status: 'ready' | 'needs_review' | 'blocked'; started_at: string; finished_at: string; documents: ReadDocument[] }
+export interface Activity { running: { agent: Agent; started_at: string; documents: ReadDocument[] } | null; runs: AgentRun[] }
+
+/** GET /metrics/portfolio exists in contract 1.0, but its fields are open (Q-O2). This is role A's proposal. */
+export interface PortfolioMetrics {
+  as_of: string;
+  recovered_minor: number;
+  open_recoverable_minor: number;
+  open_cases: number;
+  missed_cases: number;
+  average_days_to_close: number | null;
+  /** The last six months, oldest first, including months with 0. month is YYYY-MM. */
+  recovered_by_month: { month: string; amount_minor: number }[];
+  /** All seven open stages in order, including those with 0. */
+  open_by_stage: { stage: Exclude<Stage, 'closed' | 'stopped'>; count: number; recoverable_minor: number }[];
+  /** Open cases, nearest time limit first; cases with no known limit come first of all. At most 6. */
+  deadlines: { case_id: string; limitation_date: string | null; days_left: number | null; recoverable_minor: number | null }[];
+  waiting: { decision_type: DecisionType; count: number }[];
+}
