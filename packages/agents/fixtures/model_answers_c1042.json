@@ -1,0 +1,36 @@
+{
+  "_note": "Prepared model answers for the sample claim, used offline (tests, demo) when no model is configured.",
+  "detection": {
+    "recovery_flag": true,
+    "third_party_name": "Ravi Sample",
+    "reason": "The police report finds that the third party failed to give way at the junction, so the loss was caused by another driver.",
+    "evidence": [
+      {"document_id": "D-7", "page": 2, "fact": "Third party failed to give way at the junction"},
+      {"document_id": "D-1", "page": 1, "fact": "The other car, driven by Ravi Sample, came out of the side road without stopping"}
+    ],
+    "conflicts": []
+  },
+  "eligibility": {
+    "result": "eligible",
+    "clause": "Clause 9 Subrogation",
+    "evidence": [
+      {"document_id": "D-2", "page": 1, "fact": "Clause 9 Subrogation: the insurer may take over the policyholder's rights to recover the loss"},
+      {"document_id": "D-2", "page": 1, "fact": "No waiver of subrogation applies to this policy"}
+    ],
+    "conflicts": []
+  },
+  "liability": {
+    "third_party_fault_pct": 70,
+    "evidence": [
+      {"document_id": "D-7", "page": 2, "fact": "Third party failed to give way"}
+    ],
+    "conflicts": ["Witness 2 gives a different signal colour"]
+  },
+  "valuation": {
+    "risks": "Witnesses disagree on the signal colour, which the third party may use to dispute the fault split. The police finding that the third party failed to give way supports the claim.",
+    "evidence": [
+      {"document_id": "D-7", "page": 2, "fact": "Witness 1 states the side road signal was red. Witness 2 states the signal was amber"}
+    ],
+    "conflicts": []
+  }
+}

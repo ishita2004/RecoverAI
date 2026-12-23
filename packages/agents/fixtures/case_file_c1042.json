@@ -1,0 +1,59 @@
+{
+  "_note": "Invented data only. Mock of the case file Role B will provide for the shared sample claim C-1042. loss_date, names and document text are invented by Role C until sample_data/ exists.",
+  "claim": {
+    "id": "CL-1042",
+    "loss_type": "motor_damage",
+    "loss_date": "2026-03-14",
+    "jurisdiction": "DEMO",
+    "paid_minor": 19000000,
+    "deductible_minor": 1000000,
+    "salvage_minor": 2000000,
+    "currency": "INR"
+  },
+  "case": {
+    "id": "C-1042",
+    "claim_id": "CL-1042",
+    "stage": "detect",
+    "owner_id": "U-1",
+    "limitation_date": null,
+    "third_party_fault_pct": null,
+    "recoverable_minor": null,
+    "expected_net_minor": null,
+    "recovered_minor": 0,
+    "currency": "INR",
+    "stop_reason": null
+  },
+  "parties": [
+    {"id": "PT-1", "case_id": "C-1042", "role": "policyholder", "name": "Asha Demo", "insurer": null, "contact": "asha@example.com"},
+    {"id": "PT-2", "case_id": "C-1042", "role": "third_party", "name": "Ravi Sample", "insurer": "Example General Insurance", "contact": "claims@example.com"}
+  ],
+  "documents": [
+    {
+      "id": "D-1", "case_id": "C-1042", "storage_key": "cases/C-1042/D-1.txt", "type": "claim_notes", "checksum": "demo",
+      "pages": [
+        {"document_id": "D-1", "page": 1, "text": "Claim notes CL-1042.\nPolicyholder Asha Demo reports her car was hit at the Ring Road junction on 14 March.\nShe says the other car, driven by Ravi Sample, came out of the side road without stopping.\nOther driver's insurer: Example General Insurance.\nRepairs paid by us. Customer paid the deductible."}
+      ]
+    },
+    {
+      "id": "D-2", "case_id": "C-1042", "storage_key": "cases/C-1042/D-2.txt", "type": "policy", "checksum": "demo",
+      "pages": [
+        {"document_id": "D-2", "page": 1, "text": "Motor policy wording (demo).\nClause 9 Subrogation: after paying a claim, the insurer may take over the policyholder's rights to recover the loss from any responsible party.\nNo waiver of subrogation applies to this policy."}
+      ]
+    },
+    {
+      "id": "D-7", "case_id": "C-1042", "storage_key": "cases/C-1042/D-7.pdf", "type": "police_report", "checksum": "demo",
+      "pages": [
+        {"document_id": "D-7", "page": 1, "text": "Police report (demo). Incident at Ring Road junction. Vehicle 1 driven by Asha Demo. Vehicle 2 driven by Ravi Sample. No injuries."},
+        {"document_id": "D-7", "page": 2, "text": "Officer's findings: Vehicle 2 entered the main road from the side road.\nThird party failed to give way at the junction.\nWitness 1 states the side road signal was red. Witness 2 states the signal was amber."}
+      ]
+    },
+    {
+      "id": "D-9", "case_id": "C-1042", "storage_key": "cases/C-1042/D-9.jpg", "type": "photo", "checksum": "demo",
+      "pages": [
+        {"document_id": "D-9", "page": 1, "text": "Photo log: damage to front left door and wing of Vehicle 1."}
+      ]
+    }
+  ],
+  "facts": [],
+  "proposals": []
+}

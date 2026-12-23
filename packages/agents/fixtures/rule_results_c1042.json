@@ -1,0 +1,11 @@
+{
+  "_note": "Fixed rule results for the sample claim C-1042 (Section 12). Mock of packages/rules (Role D). Replace with real rule calls when D's rules are ready.",
+  "limitation_date": "2029-03-13",
+  "limitation_passed": false,
+  "third_party_fault_pct": 70,
+  "recoverable_minor": 12600000,
+  "probability_pct": 60,
+  "remaining_cost_minor": 800000,
+  "expected_net_minor": 6760000,
+  "currency": "INR"
+}

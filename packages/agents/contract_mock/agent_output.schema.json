@@ -1,0 +1,117 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "agent_output.schema.json",
+  "title": "AgentOutput",
+  "description": "Mock of contracts/agent_output.schema.json (Section 10). Role B will place the agreed copy in contracts/; the contract test uses that copy when it exists.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["case_id", "agent", "status", "proposal", "evidence", "conflicts", "versions"],
+  "properties": {
+    "case_id": {"type": "string", "pattern": "^C-"},
+    "agent": {"enum": ["detection", "eligibility", "liability", "valuation", "negotiation", "payment"]},
+    "status": {"enum": ["ready", "needs_review", "blocked"]},
+    "proposal": {"type": "object"},
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["document_id", "page", "fact"],
+        "properties": {
+          "document_id": {"type": "string", "pattern": "^D-"},
+          "page": {"type": "integer", "minimum": 1},
+          "fact": {"type": "string", "minLength": 1}
+        }
+      }
+    },
+    "conflicts": {"type": "array", "items": {"type": "string"}},
+    "versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt", "model"],
+      "properties": {
+        "prompt": {"type": "string"},
+        "model": {"type": "string"}
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": {"properties": {"agent": {"const": "detection"}}},
+      "then": {"properties": {"proposal": {
+        "type": "object", "additionalProperties": false,
+        "required": ["recovery_flag", "third_party_name", "reason"],
+        "properties": {
+          "recovery_flag": {"type": "boolean"},
+          "third_party_name": {"type": ["string", "null"]},
+          "reason": {"type": "string"}
+        }
+      }}}
+    },
+    {
+      "if": {"properties": {"agent": {"const": "eligibility"}}},
+      "then": {"properties": {"proposal": {
+        "type": "object", "additionalProperties": false,
+        "required": ["result", "clause"],
+        "properties": {
+          "result": {"enum": ["eligible", "not_eligible", "unclear"]},
+          "clause": {"type": ["string", "null"]}
+        }
+      }}}
+    },
+    {
+      "if": {"properties": {"agent": {"const": "liability"}}},
+      "then": {"properties": {"proposal": {
+        "type": "object", "additionalProperties": false,
+        "required": ["third_party_fault_pct", "checklist"],
+        "properties": {
+          "third_party_fault_pct": {"type": "integer", "minimum": 0, "maximum": 100},
+          "checklist": {"type": "array", "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["item", "available"],
+            "properties": {"item": {"type": "string"}, "available": {"type": "boolean"}}
+          }}
+        }
+      }}}
+    },
+    {
+      "if": {"properties": {"agent": {"const": "valuation"}}},
+      "then": {"properties": {"proposal": {
+        "type": "object", "additionalProperties": false,
+        "required": ["explanation", "recommendation"],
+        "properties": {
+          "explanation": {"type": "string"},
+          "recommendation": {"enum": ["pursue", "write_off"]}
+        }
+      }}}
+    },
+    {
+      "if": {"properties": {"agent": {"const": "negotiation"}}},
+      "then": {"properties": {"proposal": {
+        "type": "object", "additionalProperties": false,
+        "required": ["kind", "recipient", "amount_minor", "currency", "letter_text", "attachment_ids"],
+        "properties": {
+          "kind": {"enum": ["demand", "reply", "settlement"]},
+          "recipient": {"type": "string"},
+          "amount_minor": {"type": "integer", "minimum": 0},
+          "currency": {"const": "INR"},
+          "letter_text": {"type": "string"},
+          "attachment_ids": {"type": "array", "items": {"type": "string"}}
+        }
+      }}}
+    },
+    {
+      "if": {"properties": {"agent": {"const": "payment"}}},
+      "then": {"properties": {"proposal": {
+        "type": "object", "additionalProperties": false,
+        "required": ["payment_id", "demand_id", "match", "balance_minor"],
+        "properties": {
+          "payment_id": {"type": "string"},
+          "demand_id": {"type": ["string", "null"]},
+          "match": {"enum": ["full", "partial", "unmatched"]},
+          "balance_minor": {"type": "integer", "minimum": 0}
+        }
+      }}}
+    }
+  ]
+}

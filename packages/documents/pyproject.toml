@@ -1,0 +1,19 @@
+[project]
+name = "recoverai-documents"
+version = "0.1.0"
+description = "RecoverAI document reader: page text with page numbers"
+requires-python = ">=3.12"
+dependencies = ["pydantic>=2.6"]
+
+[project.optional-dependencies]
+pdf = ["pypdf>=4"]
+ocr = ["pytesseract>=0.3", "Pillow>=10", "pypdf>=4"]
+test = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = { "documents" = "." }
+packages = ["documents"]
