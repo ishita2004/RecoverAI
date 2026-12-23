@@ -186,3 +186,20 @@ def test_valuation_write_off_needs_specialist(model, make_input, rule_results):
 def test_valuation_follows_rules_recommendation(model, make_input, rule_results):
     out = run(valuation.run(make_input(rule_results={**rule_results, "recommendation": "write_off"})))
     assert out.proposal["recommendation"] == "write_off"
+
+
+def test_client_without_schema_argument_still_works(answers, make_input):
+    """Older clients and test fakes take only (prompt_id, system, user)."""
+
+    class OldClient:
+        name = "old-client"
+
+        async def complete_json(self, prompt_id, system, user):
+            return answers[prompt_id.split("-")[0]]
+
+    set_model_client(OldClient())
+    try:
+        out = run(liability.run(make_input()))
+    finally:
+        set_model_client(None)
+    assert out.proposal["third_party_fault_pct"] == 70

@@ -1,5 +1,6 @@
 """Small helpers shared by all agents."""
 
+import inspect
 from collections.abc import Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -95,7 +96,24 @@ async def ask_model(prompt_id: str, task_text: str, case_file: CaseFile,
                     answer_format: dict[str, Any], rule_results: dict[str, Any] | None = None,
                     schema: dict[str, Any] | None = None) -> dict[str, Any]:
     user = build_user_prompt(task_text, case_file, answer_format, rule_results) + _feedback_text()
-    return await get_model_client().complete_json(prompt_id, SYSTEM_RULES, user, schema)
+    client = get_model_client()
+    if schema is not None and accepts_schema(client):
+        return await client.complete_json(prompt_id, SYSTEM_RULES, user, schema=schema)
+    return await client.complete_json(prompt_id, SYSTEM_RULES, user)
+
+
+def accepts_schema(client: Any) -> bool:
+    """True if the client's complete_json takes a `schema` argument.
+
+    Older clients and test fakes (e.g. in apps/worker tests) take only
+    (prompt_id, system, user). They still work, just without the strict format.
+    """
+    try:
+        parameters = inspect.signature(client.complete_json).parameters
+    except (TypeError, ValueError):
+        return False
+    return "schema" in parameters or any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
 
 
 def parse_draft(draft_cls: type[T], raw: dict[str, Any]) -> T:
