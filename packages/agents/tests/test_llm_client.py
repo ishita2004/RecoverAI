@@ -183,3 +183,17 @@ def test_settings_from_environment(monkeypatch):
 
 def test_parse_json_with_code_fence():
     assert parse_json_object('```json\n{"a": 1}\n```') == {"a": 1}
+
+
+def test_temperature_can_be_left_out_for_reasoning_models(monkeypatch):
+    monkeypatch.setenv("MODEL_BASE_URL", "http://model.test/v1")
+    monkeypatch.setenv("MODEL_TEMPERATURE", "none")
+    seen = []
+    run(_client(_recording(seen), ModelSettings.from_env()).complete_json("d-2", "sys", "user"))
+    assert "temperature" not in json.loads(seen[0].content)
+
+
+def test_temperature_defaults_to_zero():
+    seen = []
+    run(_client(_recording(seen)).complete_json("d-2", "sys", "user"))
+    assert json.loads(seen[0].content)["temperature"] == 0

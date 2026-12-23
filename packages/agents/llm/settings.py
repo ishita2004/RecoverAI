@@ -11,6 +11,7 @@ The API key is never logged or put in prompts.
 | MODEL_API_VERSION | (none) | added as ?api-version=... (older Azure deployment URLs need it) |
 | MODEL_RESPONSE_FORMAT | json_schema | json_schema: strict answer format; json_object: any JSON (for providers without schema support) |
 | MODEL_TIMEOUT_SECONDS | 60 | per request |
+| MODEL_TEMPERATURE | 0 | sampling temperature; "none" leaves it out (reasoning models such as GPT-5 reject it) |
 | MODEL_HTTP_RETRIES | 3 | extra tries when the provider is busy (429) or down (5xx) |
 | AGENT_MAX_ATTEMPTS | 2 | tries per agent run when the answer is refused |
 """
@@ -33,6 +34,7 @@ class ModelSettings:
     api_version: str | None = None
     response_format: str = "json_schema"
     http_retries: int = 3
+    temperature: float | None = 0
 
     def __post_init__(self) -> None:
         if self.auth not in AUTH_MODES:
@@ -53,4 +55,11 @@ class ModelSettings:
             api_version=env("MODEL_API_VERSION") or None,
             response_format=(env("MODEL_RESPONSE_FORMAT") or "json_schema").lower(),
             http_retries=int(env("MODEL_HTTP_RETRIES", "3")),
+            temperature=_temperature(env("MODEL_TEMPERATURE", "0")),
         )
+
+
+def _temperature(value: str) -> float | None:
+    """'none' or empty leaves temperature out of the request."""
+    value = value.strip().lower()
+    return None if value in ("", "none", "default") else float(value)

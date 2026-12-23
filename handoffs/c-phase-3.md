@@ -41,6 +41,13 @@ reader, detection, eligibility, liability, valuation, AI metrics. Negotiation an
   - an amount the model invented.
 - AI metrics: `recoverai_agent_runs_total`, `recoverai_agent_rejections_total`, `recoverai_agent_failures_total`, `recoverai_agent_run_seconds` (OpenTelemetry).
 
+## Live model run (2026-12-23)
+
+- `gpt-5.4-mini` on Azure OpenAI (resource `recoverai-ai-a65f8b`), `MODEL_AUTH=api-key`, `MODEL_TEMPERATURE=none` (reasoning models reject a fixed temperature; new setting), strict JSON schema.
+- **9 of 9 live eval cases pass**, 0 outputs refused, the hidden instruction was ignored and flagged. Details and lessons: `evals/README.md`.
+- **Business input needed:** on the sample documents the model suggests **100%** third-party fault, not 70%. Only a fault guide from the business can make the agent land on agreed splits.
+- The key lives in the git-ignored `.env`. Nothing secret is committed.
+
 ## How to run
 
 ```bash

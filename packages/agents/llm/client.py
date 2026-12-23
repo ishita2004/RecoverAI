@@ -60,13 +60,14 @@ class OpenAICompatibleClient:
                             schema: dict[str, Any] | None = None) -> dict[str, Any]:
         body = {
             "model": self._settings.model_name,
-            "temperature": 0,
             "response_format": self._response_format(prompt_id, schema),
             "messages": [
                 {"role": "system", "content": system},
                 {"role": "user", "content": user},
             ],
         }
+        if self._settings.temperature is not None:
+            body["temperature"] = self._settings.temperature
         response = await self._post(body)
         try:
             content = response.json()["choices"][0]["message"]["content"]
