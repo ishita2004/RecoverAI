@@ -14,7 +14,7 @@
     "result": "eligible",
     "clause": "Clause 9 Subrogation",
     "evidence": [
-      {"document_id": "D-2", "page": 1, "fact": "Clause 9 Subrogation: the insurer may take over the policyholder's rights to recover the loss"},
+      {"document_id": "D-2", "page": 1, "fact": "Clause 9 Subrogation: after paying a claim, the insurer may take over the policyholder's rights to recover the loss"},
       {"document_id": "D-2", "page": 1, "fact": "No waiver of subrogation applies to this policy"}
     ],
     "conflicts": []

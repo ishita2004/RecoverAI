@@ -37,13 +37,66 @@ def test_detection_shows_both_names_when_they_differ(use_answers, answers, make_
     assert any("R. Other" in c and "Ravi Sample" in c for c in out.conflicts)
 
 
-def test_detection_no_recovery_is_ready_with_reason(use_answers, make_input):
-    use_answers({"detection": {"recovery_flag": False, "third_party_name": "Someone",
-                               "reason": "Single vehicle hit a wall.", "evidence": [], "conflicts": []}})
-    out = run(detection.run(make_input()))
+NO_RECOVERY = {"recovery_flag": False, "third_party_name": "Someone",
+               "reason": "Single vehicle hit a wall.", "evidence": [], "conflicts": []}
+
+
+def test_detection_no_recovery_is_ready_with_reason(use_answers, case_file, make_input):
+    case_file.documents = []
+    add_document(case_file, "D-40", "claim_notes",
+                 "Policyholder skidded on a wet road and hit a wall. No other vehicle was involved.")
+    use_answers({"detection": NO_RECOVERY})
+
+    out = run(detection.run(make_input(case_file=case_file)))
+
     assert out.status == AgentStatus.ready
     assert out.proposal == {"recovery_flag": False, "third_party_name": None,
                             "reason": "Single vehicle hit a wall."}
+
+
+def test_detection_safety_net_catches_a_missed_case(use_answers, make_input):
+    # The model says "no recovery", but the police report says the third party failed to give way.
+    use_answers({"detection": NO_RECOVERY})
+
+    out = run(detection.run(make_input()))
+
+    assert out.status == AgentStatus.needs_review
+    assert out.proposal["recovery_flag"] is False          # the model's answer is kept, not changed
+    assert "D-7 page 2" in out.conflicts[0]
+
+
+def test_detection_safety_net_finds_a_buried_line(case_file):
+    case_file.documents = []
+    add_document(case_file, "D-41", "claim_notes",
+                 "Repairs done. Customer called.",
+                 "Follow-up: a delivery van reversed into her parked car.")
+    words = detection.agent.find_warning_words(case_file)
+    assert [(w.document_id, w.page, w.phrase) for w in words] == [("D-41", 2, "reversed into")]
+
+
+@pytest.mark.parametrize("text", [
+    "No other vehicle was involved.",
+    "There was not any third party.",
+    "Skidded on oil without other vehicle nearby.",
+])
+def test_detection_safety_net_ignores_negated_phrases(case_file, text):
+    case_file.documents = []
+    add_document(case_file, "D-42", "claim_notes", text)
+    assert detection.agent.find_warning_words(case_file) == []
+
+
+def test_every_agent_sends_a_strict_schema(model, make_input, answers):
+    import jsonschema
+
+    for module in (detection, eligibility, liability, valuation):
+        run(module.run(make_input()))
+    schemas = {call["prompt_id"].split("-")[0]: call["schema"] for call in model.calls}
+
+    assert set(schemas) == {"detection", "eligibility", "liability", "valuation"}
+    for agent, schema in schemas.items():
+        assert schema["additionalProperties"] is False
+        assert set(schema["required"]) == set(schema["properties"])   # strict mode: all required
+        jsonschema.validate(answers[agent], schema)                   # the sample answers fit
 
 
 # ---------------------------------------------------------------- eligibility
