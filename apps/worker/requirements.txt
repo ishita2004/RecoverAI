@@ -1,0 +1,9 @@
+temporalio>=1.7,<2
+pydantic>=2.6,<3
+httpx>=0.27
+prometheus-client>=0.20
+# C's agents and document reader (packages/agents, packages/documents)
+pypdf>=4
+pytesseract>=0.3
+Pillow>=10
+opentelemetry-api>=1.24

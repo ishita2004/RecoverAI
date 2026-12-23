@@ -1,0 +1,7 @@
+apiVersion: 1
+providers:
+  - name: RecoverAI
+    folder: RecoverAI
+    type: file
+    options:
+      path: /var/lib/grafana/dashboards

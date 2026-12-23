@@ -1,7 +1,7 @@
 [project]
 name = "recoverai-agents"
 version = "0.1.0"
-description = "RecoverAI agents (detection, eligibility, liability, valuation) and runtime"
+description = "RecoverAI agents (all six) and runtime"
 requires-python = ">=3.12"
 dependencies = [
     "pydantic>=2.6",
@@ -28,6 +28,8 @@ packages = [
     "agents.eligibility",
     "agents.liability",
     "agents.valuation",
+    "agents.negotiation",
+    "agents.payment",
 ]
 
 [tool.setuptools.package-data]

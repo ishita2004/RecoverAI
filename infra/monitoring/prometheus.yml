@@ -1,0 +1,13 @@
+# Prometheus scrape targets. Owner: D.
+global:
+  scrape_interval: 15s
+
+scrape_configs:
+  - job_name: connectors
+    metrics_path: /metrics
+    static_configs: [{targets: ["connectors:8001"]}]
+  - job_name: worker
+    static_configs: [{targets: ["worker:9464"]}]
+  - job_name: otel-collector
+    static_configs: [{targets: ["otel-collector:8889"]}]
+  # api (B) is added when it exposes /metrics.

@@ -91,8 +91,8 @@ def load_agent(agent: AgentName) -> AgentFn:
 def decision_type_for(output: AgentOutput) -> str | None:
     """The decision a person must make for this output, or None if none is needed.
 
-    Settlement, legal action and reply decisions depend on the negotiation
-    and payment agents and are left to their owner.
+    Negotiation and payment decisions were added by C2. Legal action is not
+    suggested by any agent yet (open question).
     """
     proposal = output.proposal
     if output.status == AgentStatus.blocked:
@@ -103,6 +103,12 @@ def decision_type_for(output: AgentOutput) -> str | None:
         return "fault_split"
     if output.agent == AgentName.valuation and proposal.get("recommendation") == "write_off":
         return "write_off"
+    # Negotiation and payment (added by C2): every letter needs a person's approval.
+    if output.agent == AgentName.negotiation:
+        return {"demand": "demand_issue", "reply": "reply_issue",
+                "settlement": "settlement"}.get(proposal.get("kind"))
+    if output.agent == AgentName.payment and proposal.get("match") in ("partial", "unmatched"):
+        return "payment_mismatch"
     return None
 
 

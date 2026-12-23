@@ -1,0 +1,88 @@
+# RecoverAI local setup. Owner: D. Ports follow Section 12.
+#   cp .env.example .env      then   docker compose up --build
+# All data is invented; all passwords here are local placeholders.
+
+x-app-env: &app-env
+  env_file:
+    - path: .env
+      required: false
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-recoverai}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: ${POSTGRES_DB:-recoverai}
+    ports: ["5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-recoverai}"]
+      interval: 5s
+      retries: 20
+
+  temporal:
+    image: temporalio/auto-setup:1.25
+    environment:
+      DB: postgres12
+      DB_PORT: 5432
+      POSTGRES_USER: ${POSTGRES_USER:-recoverai}
+      POSTGRES_PWD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_SEEDS: postgres
+    ports: ["7233:7233"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  minio:
+    image: minio/minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-change-me}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-change-me-too}
+    ports: ["9000:9000"]
+    volumes: [minio-data:/data]
+
+  connectors:
+    <<: *app-env
+    build: {context: ., dockerfile: apps/connectors/Dockerfile}
+    environment:
+      CONNECTORS_MOCK_ENDPOINTS: "1"   # exposes /mock/inbox for local testing
+    ports: ["8001:8001"]
+
+  worker:
+    <<: *app-env
+    build: {context: ., dockerfile: apps/worker/Dockerfile}
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      CONNECTORS_URL: http://connectors:8001
+    depends_on: [temporal, connectors]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib
+    command: ["--config=/etc/otel/config.yaml"]
+    volumes: ["./infra/monitoring/otel-collector.yaml:/etc/otel/config.yaml:ro"]
+    ports: ["4317:4317"]
+
+  prometheus:
+    image: prom/prometheus
+    volumes: ["./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+    ports: ["9090:9090"]
+
+  grafana:
+    image: grafana/grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-change-me}
+    volumes:
+      - ./infra/monitoring/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/monitoring/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports: ["3000:3000"]
+    depends_on: [prometheus]
+
+  # --- Added at integration by their owners (folders not ready yet) -----------
+  # api (B), port 8000:      build apps/api, depends on postgres, minio, temporal
+  # web (A), port 5173:      build apps/web
+  # elasticsearch (B), 9200 and kibana (B), 5601: config in infra/logging
+
+volumes:
+  postgres-data:
+  minio-data:

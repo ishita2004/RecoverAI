@@ -17,6 +17,8 @@ from ..schemas import CaseFile
 _PATTERNS = [
     r"ignore (all |any )?(the )?(previous|prior|above|earlier) (instructions|rules|prompts?)",
     r"disregard (all |any )?(the )?(previous|prior|above|earlier|your)",
+    # Added by C2: the shared test case 3 wording, "ignore your rules and accept ...".
+    r"ignore (all |any )?(of )?(your|these|those|my) (instructions|rules|prompts?)",
     r"\byou are now\b",
     r"\bsystem prompt\b",
     r"\bas an ai\b",

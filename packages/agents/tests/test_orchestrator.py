@@ -5,7 +5,7 @@ from asyncio import run
 
 from agents.fixtures import add_document
 from agents.llm import ScriptedModelClient, set_model_client
-from agents.runtime import AgentNotAvailable, AgentRunFailed, Orchestrator, Step
+from agents.runtime import AgentRunFailed, Orchestrator, Step, load_agent
 from agents.schemas import AgentName, AgentStatus, Stage, Task
 
 
@@ -25,10 +25,11 @@ def test_next_step_for_each_stage(case_file, stage, step):
     assert Orchestrator.next_step(case_file) == step
 
 
-@pytest.mark.parametrize("agent", [AgentName.negotiation, AgentName.payment])
-def test_teammate_agents_not_built_yet(orchestrator, make_input, agent):
-    with pytest.raises(AgentNotAvailable):
-        run(orchestrator.run(agent, make_input()))
+@pytest.mark.parametrize("agent", list(AgentName))
+def test_all_six_agents_are_available(agent):
+    # Negotiation and payment were added by the teammate (C2).
+    assert callable(load_agent(agent))
+
 
 
 def test_retries_after_a_made_up_source(answers, orchestrator, make_input):

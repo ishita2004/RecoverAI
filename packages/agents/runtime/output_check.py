@@ -58,10 +58,14 @@ def check_output(raw: AgentOutput | dict[str, Any], data: AgentInput,
     if output.agent != expected_agent:
         errors.append(f"Output is from agent {output.agent}, expected {expected_agent}")
 
-    try:
-        PROPOSAL_MODELS[output.agent].model_validate(output.proposal)
-    except ValidationError as exc:
-        errors.append(f"Wrong proposal fields for {output.agent}: {_short(exc)}")
+    # Added by C2: a blocked agent may return an empty proposal (with its reason in
+    # `conflicts`) instead of inventing one. Change request to all four (C2's CR-7).
+    blocked_without_proposal = output.status == AgentStatus.blocked and output.proposal == {}
+    if not blocked_without_proposal:
+        try:
+            PROPOSAL_MODELS[output.agent].model_validate(output.proposal)
+        except ValidationError as exc:
+            errors.append(f"Wrong proposal fields for {output.agent}: {_short(exc)}")
 
     _check_evidence(output, data, errors, warnings)
     _check_amounts(output, data.rule_results, errors)

@@ -214,6 +214,39 @@ class Proposal(_Loose):
     status: str
 
 
+# Added for the negotiation and payment agents (C2). Change request to C1 and B:
+# Section 8 tables `demands`, `offers` and `payments`, plus which reply or
+# payment the worker is asking about (C2's CR-6 and CR-7).
+
+
+class Demand(_Loose):
+    id: str
+    case_id: str
+    amount_minor: int
+    currency: str = CURRENCY
+    status: str
+    sent_at: str | None = None
+
+
+class Offer(_Loose):
+    id: str
+    demand_id: str
+    amount_minor: int
+    currency: str = CURRENCY
+    terms: str | None = None
+    status: str
+
+
+class Payment(_Loose):
+    id: str
+    case_id: str
+    bank_reference: str | None = None
+    amount_minor: int | None = None
+    currency: str | None = None
+    match_status: str | None = None
+    document_id: str | None = None  # the bank receipt, if stored as a document
+
+
 class CaseFile(_Loose):
     """Everything an agent may read about one case."""
 
@@ -223,6 +256,15 @@ class CaseFile(_Loose):
     documents: list[Document] = []
     facts: list[Fact] = []
     proposals: list[Proposal] = []
+    demands: list[Demand] = []
+    offers: list[Offer] = []
+    payments: list[Payment] = []
+    # Set by the worker from the `reply_received` / `payment_received` signals.
+    reply_document_id: str | None = None
+    incoming_payment_id: str | None = None
+    # Demands, across all cases, that a receipt could match (C2's CR-6).
+    # None means "not searched": the payment agent then uses this case's sent demands.
+    candidate_demands: list[Demand] | None = None
 
     def document(self, document_id: str) -> Document | None:
         return next((d for d in self.documents if d.id == document_id), None)
