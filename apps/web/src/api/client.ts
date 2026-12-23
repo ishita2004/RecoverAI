@@ -1,0 +1,65 @@
+import { mockFetch } from './mock';
+import type { Approval, Case, CaseDetail, CaseDocument, CaseEvent, ClaimImport, DecisionRequest, Page, Proposal, User } from './types';
+
+const API_URL: string = import.meta.env.VITE_API_URL ?? '';
+/** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
+export const usingMock = API_URL === '';
+
+const TOKEN_KEY = 'recoverai_token';
+export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
+export const setToken = (t: string | null) => (t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY));
+
+export class ApiError extends Error {
+  constructor(public status: number, public code: string, message: string) { super(message); }
+}
+
+async function send(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  const token = getToken();
+  if (token) headers.set('Authorization', `Bearer ${token}`);
+  if (typeof init.body === 'string') headers.set('Content-Type', 'application/json');
+  let res: Response;
+  try {
+    res = await (usingMock ? mockFetch(path, { ...init, headers }) : fetch(API_URL + path, { ...init, headers }));
+  } catch {
+    throw new ApiError(0, 'unreachable', 'The API did not answer. Check that it is running, then try again.');
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, body?.error?.code ?? 'unknown', body?.error?.message ?? `The API returned status ${res.status}.`);
+  }
+  return res;
+}
+const get = async <T>(path: string) => (await (await send(path)).json()) as T;
+const post = async <T>(path: string, body: object) => (await (await send(path, { method: 'POST', body: JSON.stringify(body) })).json()) as T;
+const id = encodeURIComponent;
+
+/** Follows next_cursor until the list is complete. */
+async function all<T>(path: string): Promise<T[]> {
+  const items: T[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: Page<T> = await get(path + (cursor ? `?cursor=${id(cursor)}` : ''));
+    items.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor);
+  return items;
+}
+
+export const api = {
+  me: () => get<User>('/me'),
+  cases: () => all<Case>('/cases'),
+  case: (c: string) => get<CaseDetail>(`/cases/${id(c)}`),
+  events: (c: string) => all<CaseEvent>(`/cases/${id(c)}/events`),
+  proposals: (c: string) => all<Proposal>(`/cases/${id(c)}/proposals`),
+  decide: (p: string, body: DecisionRequest) => post<Approval>(`/proposals/${id(p)}/decision`, body),
+  importClaim: (body: ClaimImport) => post<Case>('/claims/import', body),
+  addDocument: async (c: string, file: File, type: string) => {
+    const form = new FormData();
+    form.set('file', file);
+    form.set('type', type);
+    return (await (await send(`/cases/${id(c)}/documents`, { method: 'POST', body: form })).json()) as CaseDocument;
+  },
+  documentContent: async (d: string) => (await send(`/documents/${id(d)}/content`)).blob(),
+  metrics: () => get<Record<string, unknown>>('/metrics/portfolio'),
+};
