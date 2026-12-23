@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.recoverai.invalid/workflow/signals.schema.json",
+  "title": "Temporal signal payloads for RecoveryCaseWorkflow, contract 1.0 (prompt Section 11)",
+  "$defs": {
+    "decision_recorded": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["proposal_id", "approval_id", "decision"],
+      "properties": {
+        "proposal_id": { "$ref": "../common.schema.json#/$defs/proposal_id" },
+        "approval_id": { "$ref": "../common.schema.json#/$defs/approval_id" },
+        "decision": { "$ref": "../enums.json#/$defs/decision" }
+      }
+    },
+    "reply_received": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document_id"],
+      "properties": {
+        "document_id": { "$ref": "../common.schema.json#/$defs/document_id" }
+      }
+    },
+    "payment_received": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payment_id"],
+      "properties": {
+        "payment_id": { "$ref": "../common.schema.json#/$defs/payment_id" }
+      }
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "case_id": "C-1042",
+  "agent": "liability",
+  "status": "needs_review",
+  "proposal": { "result": "eligible", "clause": "4.2" },
+  "evidence": [],
+  "conflicts": [],
+  "versions": { "prompt": "liability-3", "model": "configured-model" }
+}

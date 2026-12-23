@@ -1,0 +1,86 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.recoverai.invalid/enums.json",
+  "title": "RecoverAI fixed values, contract 1.0 (prompt Sections 7 and 10)",
+  "$defs": {
+    "case_stage": {
+      "type": "string",
+      "enum": ["detect", "check", "prove", "value", "demand", "negotiate", "payment", "closed", "stopped"]
+    },
+    "agent": {
+      "type": "string",
+      "enum": ["detection", "eligibility", "liability", "valuation", "negotiation", "payment"]
+    },
+    "agent_status": {
+      "type": "string",
+      "enum": ["ready", "needs_review", "blocked"]
+    },
+    "proposal_status": {
+      "type": "string",
+      "enum": ["pending", "approved", "changed", "rejected", "not_required"]
+    },
+    "decision": {
+      "type": "string",
+      "enum": ["approve", "change", "reject"]
+    },
+    "decision_type": {
+      "type": "string",
+      "enum": [
+        "eligibility_unclear",
+        "fault_split",
+        "write_off",
+        "demand_issue",
+        "reply_issue",
+        "settlement",
+        "legal_action",
+        "payment_mismatch"
+      ]
+    },
+    "user_role": {
+      "type": "string",
+      "enum": ["specialist", "manager", "legal", "finance", "compliance", "admin"]
+    },
+    "action_status": {
+      "type": "string",
+      "enum": ["queued", "sent", "refused", "failed"]
+    },
+    "action_type": {
+      "type": "string",
+      "enum": ["send_demand", "send_reminder", "send_reply", "update_claim", "post_payment"]
+    },
+    "agent_task": {
+      "description": "AgentInput.task. 'default' for every agent except negotiation, which uses demand, reply or settlement.",
+      "type": "string",
+      "enum": ["default", "demand", "reply", "settlement"]
+    },
+    "eligibility_result": {
+      "type": "string",
+      "enum": ["eligible", "not_eligible", "unclear"]
+    },
+    "valuation_recommendation": {
+      "type": "string",
+      "enum": ["pursue", "write_off"]
+    },
+    "negotiation_kind": {
+      "type": "string",
+      "enum": ["demand", "reply", "settlement"]
+    },
+    "payment_match": {
+      "type": "string",
+      "enum": ["full", "partial", "unmatched"]
+    },
+    "currency": {
+      "type": "string",
+      "const": "INR"
+    }
+  },
+  "x-agent_screen_names": {
+    "detection": "Find",
+    "eligibility": "Check",
+    "liability": "Prove",
+    "valuation": "Value",
+    "negotiation": "Ask",
+    "payment": "Collect"
+  },
+  "x-stoppable_stages": ["detect", "check", "value"]
+}

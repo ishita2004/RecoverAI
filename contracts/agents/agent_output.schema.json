@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.recoverai.invalid/agents/agent_output.schema.json",
+  "title": "AgentOutput, contract 1.0 (prompt Section 10)",
+  "description": "What every agent's run() returns. The worker also rejects output that cites a document not in the case file or changes an amount from rule_results. Those checks need the case data, so this schema cannot do them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["case_id", "agent", "status", "proposal", "evidence", "conflicts", "versions"],
+  "properties": {
+    "case_id": { "$ref": "../common.schema.json#/$defs/case_id" },
+    "agent": { "$ref": "../enums.json#/$defs/agent" },
+    "status": { "$ref": "../enums.json#/$defs/agent_status" },
+    "proposal": { "type": "object" },
+    "evidence": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/evidence_item" }
+    },
+    "conflicts": {
+      "description": "When evidence conflicts, list every version here. Never choose one silently.",
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "versions": { "$ref": "#/$defs/versions" }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "agent": { "const": "detection" } }, "required": ["agent"] },
+      "then": { "properties": { "proposal": { "$ref": "#/$defs/detection_proposal" } } }
+    },
+    {
+      "if": { "properties": { "agent": { "const": "eligibility" } }, "required": ["agent"] },
+      "then": { "properties": { "proposal": { "$ref": "#/$defs/eligibility_proposal" } } }
+    },
+    {
+      "if": { "properties": { "agent": { "const": "liability" } }, "required": ["agent"] },
+      "then": { "properties": { "proposal": { "$ref": "#/$defs/liability_proposal" } } }
+    },
+    {
+      "if": { "properties": { "agent": { "const": "valuation" } }, "required": ["agent"] },
+      "then": { "properties": { "proposal": { "$ref": "#/$defs/valuation_proposal" } } }
+    },
+    {
+      "if": { "properties": { "agent": { "const": "negotiation" } }, "required": ["agent"] },
+      "then": { "properties": { "proposal": { "$ref": "#/$defs/negotiation_proposal" } } }
+    },
+    {
+      "if": { "properties": { "agent": { "const": "payment" } }, "required": ["agent"] },
+      "then": { "properties": { "proposal": { "$ref": "#/$defs/payment_proposal" } } }
+    }
+  ],
+  "$defs": {
+    "evidence_item": {
+      "description": "Every fact links to a document and page.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document_id", "page", "fact"],
+      "properties": {
+        "document_id": { "$ref": "../common.schema.json#/$defs/document_id" },
+        "page": { "type": "integer", "minimum": 1 },
+        "fact": { "type": "string", "minLength": 1 }
+      }
+    },
+    "versions": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt", "model"],
+      "properties": {
+        "prompt": { "type": "string", "minLength": 1 },
+        "model": { "type": "string", "minLength": 1 }
+      }
+    },
+    "detection_proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["recovery_flag", "third_party_name", "reason"],
+      "properties": {
+        "recovery_flag": { "type": "boolean" },
+        "third_party_name": { "description": "ASSUMED: null when no third party is found (Q-A7).", "type": ["string", "null"] },
+        "reason": { "type": "string" }
+      }
+    },
+    "eligibility_proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["result", "clause"],
+      "properties": {
+        "result": { "$ref": "../enums.json#/$defs/eligibility_result" },
+        "clause": { "description": "ASSUMED: null when no clause applies (Q-A7).", "type": ["string", "null"] }
+      }
+    },
+    "liability_proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["third_party_fault_pct", "checklist"],
+      "properties": {
+        "third_party_fault_pct": { "$ref": "../common.schema.json#/$defs/pct" },
+        "checklist": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["item", "available"],
+            "properties": {
+              "item": { "type": "string", "minLength": 1 },
+              "available": { "type": "boolean" }
+            }
+          }
+        }
+      }
+    },
+    "valuation_proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["explanation", "recommendation"],
+      "properties": {
+        "explanation": { "type": "string" },
+        "recommendation": { "$ref": "../enums.json#/$defs/valuation_recommendation" }
+      }
+    },
+    "negotiation_proposal": {
+      "description": "amount_minor is copied from rule_results, never calculated by the model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "recipient", "amount_minor", "currency", "letter_text", "attachment_ids"],
+      "properties": {
+        "kind": { "$ref": "../enums.json#/$defs/negotiation_kind" },
+        "recipient": { "description": "OPEN: a party ID, a name or an address (Q-O8).", "type": "string", "minLength": 1 },
+        "amount_minor": { "$ref": "../common.schema.json#/$defs/money_minor" },
+        "currency": { "$ref": "../common.schema.json#/$defs/currency" },
+        "letter_text": { "type": "string" },
+        "attachment_ids": {
+          "type": "array",
+          "items": { "$ref": "../common.schema.json#/$defs/document_id" }
+        }
+      }
+    },
+    "payment_proposal": {
+      "description": "balance_minor is copied from rule_results, never calculated by the model.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["payment_id", "demand_id", "match", "balance_minor"],
+      "properties": {
+        "payment_id": { "$ref": "../common.schema.json#/$defs/payment_id" },
+        "demand_id": { "description": "ASSUMED: null when the payment matches no demand (match is unmatched) (Q-A7).", "anyOf": [{ "$ref": "../common.schema.json#/$defs/demand_id" }, { "type": "null" }] },
+        "match": { "$ref": "../enums.json#/$defs/payment_match" },
+        "balance_minor": { "$ref": "../common.schema.json#/$defs/money_minor" }
+      }
+    }
+  }
+}

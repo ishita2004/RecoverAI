@@ -1,0 +1,15 @@
+{
+  "description": "Test vector for packages/case_model/payload_hash.py. canonical_json is the exact UTF-8 text that is hashed.",
+  "payload": {
+    "kind": "demand",
+    "recipient": "PT-2",
+    "amount_minor": 12600000,
+    "currency": "INR",
+    "letter_text": "We claim ₹1,26,000 for the loss of 14 March 2026.",
+    "attachment_ids": [
+      "D-7"
+    ]
+  },
+  "canonical_json": "{\"amount_minor\":12600000,\"attachment_ids\":[\"D-7\"],\"currency\":\"INR\",\"kind\":\"demand\",\"letter_text\":\"We claim ₹1,26,000 for the loss of 14 March 2026.\",\"recipient\":\"PT-2\"}",
+  "sha256_hex": "d254358f27827cf8123afa7bdb200919a0387d4bf87394088ca740476891b55d"
+}
