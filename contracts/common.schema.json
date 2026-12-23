@@ -1,0 +1,245 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://contracts.recoverai.invalid/common.schema.json",
+  "title": "RecoverAI shared types and table rows, contract 1.0 (prompt Sections 7 and 8)",
+  "description": "One schema per table row, as the API returns it. Every row has created_at. Fields marked ASSUMED or OPEN in their description are listed in open_questions.md.",
+  "$defs": {
+    "claim_id": { "type": "string", "pattern": "^CL-\\S+$" },
+    "case_id": { "type": "string", "pattern": "^C-\\S+$" },
+    "party_id": { "type": "string", "pattern": "^PT-\\S+$" },
+    "document_id": { "type": "string", "pattern": "^D-\\S+$" },
+    "fact_id": { "type": "string", "pattern": "^F-\\S+$" },
+    "proposal_id": { "type": "string", "pattern": "^P-\\S+$" },
+    "approval_id": { "type": "string", "pattern": "^A-\\S+$" },
+    "demand_id": { "type": "string", "pattern": "^DM-\\S+$" },
+    "offer_id": { "type": "string", "pattern": "^O-\\S+$" },
+    "payment_id": { "type": "string", "pattern": "^PY-\\S+$" },
+    "action_id": { "type": "string", "pattern": "^AC-\\S+$" },
+    "event_id": { "type": "string", "pattern": "^E-\\S+$" },
+    "user_id": { "type": "string", "pattern": "^U-\\S+$" },
+
+    "money_minor": {
+      "description": "Whole paise. Never a float. ASSUMED: amounts are not negative (Q-A1).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "pct": { "type": "integer", "minimum": 0, "maximum": 100 },
+    "currency": { "$ref": "enums.json#/$defs/currency" },
+    "timestamp": { "description": "ISO 8601, UTC.", "type": "string", "format": "date-time", "pattern": "Z$" },
+    "date": { "description": "YYYY-MM-DD.", "type": "string", "format": "date", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+    "sha256_hex": { "description": "ASSUMED: lowercase hex, 64 characters (Q-A2).", "type": "string", "pattern": "^[0-9a-f]{64}$" },
+
+    "claim": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "loss_type", "loss_date", "jurisdiction", "paid_minor", "deductible_minor", "salvage_minor", "currency", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/claim_id" },
+        "loss_type": { "description": "Version 1 covers motor damage only. OPEN: exact value list (Q-O5).", "type": "string" },
+        "loss_date": { "$ref": "#/$defs/date" },
+        "jurisdiction": { "description": "Test value: DEMO.", "type": "string" },
+        "paid_minor": { "$ref": "#/$defs/money_minor" },
+        "deductible_minor": { "$ref": "#/$defs/money_minor" },
+        "salvage_minor": { "$ref": "#/$defs/money_minor" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "case_fields": {
+      "description": "Open base for case and api case_detail. Use #/$defs/case for a closed case row.",
+      "type": "object",
+      "required": ["id", "claim_id", "stage", "owner_id", "limitation_date", "third_party_fault_pct", "recoverable_minor", "expected_net_minor", "recovered_minor", "currency", "stop_reason", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/case_id" },
+        "claim_id": { "$ref": "#/$defs/claim_id" },
+        "stage": { "$ref": "enums.json#/$defs/case_stage" },
+        "owner_id": { "description": "ASSUMED: null until assigned (Q-A3).", "anyOf": [{ "$ref": "#/$defs/user_id" }, { "type": "null" }] },
+        "limitation_date": { "description": "null means no limit was found: the case is urgent and goes to legal the same day.", "anyOf": [{ "$ref": "#/$defs/date" }, { "type": "null" }] },
+        "third_party_fault_pct": { "description": "ASSUMED: null until the fault split is approved (Q-A3).", "anyOf": [{ "$ref": "#/$defs/pct" }, { "type": "null" }] },
+        "recoverable_minor": { "description": "From packages/rules recoverable(). ASSUMED: null until calculated (Q-A3).", "anyOf": [{ "$ref": "#/$defs/money_minor" }, { "type": "null" }] },
+        "expected_net_minor": {
+          "description": "From packages/rules expected_net(). Can be negative when the cost still to spend is more than the expected recovery. ASSUMED: null until calculated (Q-A3).",
+          "anyOf": [{ "type": "integer" }, { "type": "null" }]
+        },
+        "recovered_minor": { "$ref": "#/$defs/money_minor" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "stop_reason": { "description": "Required when stage is stopped.", "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      },
+      "if": { "properties": { "stage": { "const": "stopped" } }, "required": ["stage"] },
+      "then": { "properties": { "stop_reason": { "type": "string", "minLength": 1 } } }
+    },
+
+    "case": {
+      "$ref": "#/$defs/case_fields",
+      "unevaluatedProperties": false
+    },
+
+    "party": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "role", "name", "insurer", "contact", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/party_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "role": { "description": "OPEN: value list (Q-O5).", "type": "string" },
+        "name": { "type": "string" },
+        "insurer": { "description": "ASSUMED: null when no insurer is known (Q-A3).", "type": ["string", "null"] },
+        "contact": { "description": "ASSUMED: free text, null when unknown (Q-A3). Personal data: never in logs or reporting views.", "type": ["string", "null"] },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "document": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "storage_key", "type", "checksum", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/document_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "storage_key": { "description": "Key in S3-compatible storage. Clients open the file only through GET /documents/{id}/content.", "type": "string" },
+        "type": { "description": "OPEN: value list (Q-O5). Claim notes are stored as a document.", "type": "string" },
+        "checksum": { "description": "ASSUMED: SHA-256 of the file bytes (Q-A2).", "$ref": "#/$defs/sha256_hex" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "fact": {
+      "description": "Every fact links to a document and page. A fact without a source cannot be used in a demand.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "document_id", "page", "value", "confidence_pct", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/fact_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "document_id": { "$ref": "#/$defs/document_id" },
+        "page": { "description": "ASSUMED: first page is 1 (Q-A4).", "type": "integer", "minimum": 1 },
+        "value": { "type": "string" },
+        "confidence_pct": { "$ref": "#/$defs/pct" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "proposal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "agent", "decision_type", "output", "versions", "status", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/proposal_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "agent": { "$ref": "enums.json#/$defs/agent" },
+        "decision_type": { "description": "ASSUMED: null when no human decision is needed, with status not_required (Q-A5).", "anyOf": [{ "$ref": "enums.json#/$defs/decision_type" }, { "type": "null" }] },
+        "output": { "description": "OPEN: the full AgentOutput, or only its proposal object (Q-O6).", "type": "object" },
+        "versions": { "description": "AgentOutput.versions: prompt and model.", "$ref": "agents/agent_output.schema.json#/$defs/versions" },
+        "status": { "$ref": "enums.json#/$defs/proposal_status" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "proposal_id", "approver_id", "decision", "reason", "payload_hash", "expires_at", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/approval_id" },
+        "proposal_id": { "$ref": "#/$defs/proposal_id" },
+        "approver_id": { "$ref": "#/$defs/user_id" },
+        "decision": { "$ref": "enums.json#/$defs/decision" },
+        "reason": { "type": "string" },
+        "payload_hash": { "description": "See connectors/connectors.md.", "$ref": "#/$defs/sha256_hex" },
+        "expires_at": { "description": "Approval expiry is a setting; 7 days for testing.", "$ref": "#/$defs/timestamp" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "demand": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "amount_minor", "currency", "status", "sent_at", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/demand_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "amount_minor": { "$ref": "#/$defs/money_minor" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "status": { "description": "OPEN: value list (Q-O5).", "type": "string" },
+        "sent_at": { "description": "null until sent.", "anyOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "offer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "demand_id", "amount_minor", "currency", "terms", "status", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/offer_id" },
+        "demand_id": { "$ref": "#/$defs/demand_id" },
+        "amount_minor": { "$ref": "#/$defs/money_minor" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "terms": { "description": "ASSUMED: free text, null when none (Q-A3).", "type": ["string", "null"] },
+        "status": { "description": "OPEN: value list (Q-O5).", "type": "string" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "payment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "bank_reference", "amount_minor", "currency", "match_status", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/payment_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "bank_reference": { "type": "string" },
+        "amount_minor": { "$ref": "#/$defs/money_minor" },
+        "currency": { "$ref": "#/$defs/currency" },
+        "match_status": { "description": "OPEN: value list, possibly the payment agent's match values plus a 'not yet checked' value (Q-O5).", "type": "string" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "action": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "approval_id", "action_type", "unique_key", "status", "reason", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/action_id" },
+        "approval_id": { "$ref": "#/$defs/approval_id" },
+        "action_type": { "$ref": "enums.json#/$defs/action_type" },
+        "unique_key": { "description": "Unique in the table. Format: <action_type>:<approval_id>.", "type": "string" },
+        "status": { "$ref": "enums.json#/$defs/action_status" },
+        "reason": { "type": ["string", "null"] },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "event": {
+      "description": "Insert only. Never updated or deleted.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "case_id", "actor", "action", "details", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/event_id" },
+        "case_id": { "$ref": "#/$defs/case_id" },
+        "actor": { "description": "OPEN: format, e.g. a user ID, an agent name or 'system' (Q-O7).", "type": "string" },
+        "action": { "description": "OPEN: value list (Q-O7).", "type": "string" },
+        "details": { "type": "object" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+
+    "user": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "email", "name", "role", "authority_limit_minor", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/user_id" },
+        "email": { "type": "string" },
+        "name": { "type": "string" },
+        "role": { "$ref": "enums.json#/$defs/user_role" },
+        "authority_limit_minor": { "description": "Authority limits are a setting and are still undecided.", "$ref": "#/$defs/money_minor" },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    }
+  }
+}

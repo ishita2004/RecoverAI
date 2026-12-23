@@ -1,0 +1,11 @@
+{
+  "case_id": "C-1042",
+  "agent": "liability",
+  "status": "needs_review",
+  "proposal": { "third_party_fault_pct": 70, "checklist": [ { "item": "Police report", "available": true } ] },
+  "evidence": [
+    { "document_id": "D-7", "page": 2, "fact": "Third party failed to give way" }
+  ],
+  "conflicts": ["Witness 2 gives a different signal colour"],
+  "versions": { "prompt": "liability-3", "model": "configured-model" }
+}

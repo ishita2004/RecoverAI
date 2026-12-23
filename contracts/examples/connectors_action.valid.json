@@ -1,0 +1,4 @@
+{
+  "request": { "approval_id": "A-1", "action_type": "send_demand", "unique_key": "send_demand:A-1", "payload": {} },
+  "response": { "status": "sent", "reason": null }
+}

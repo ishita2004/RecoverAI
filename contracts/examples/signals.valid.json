@@ -1,0 +1,5 @@
+{
+  "decision_recorded": { "proposal_id": "P-1", "approval_id": "A-1", "decision": "approve" },
+  "reply_received": { "document_id": "D-9" },
+  "payment_received": { "payment_id": "PY-1" }
+}

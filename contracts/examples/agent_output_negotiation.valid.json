@@ -1,0 +1,18 @@
+{
+  "case_id": "C-1042",
+  "agent": "negotiation",
+  "status": "needs_review",
+  "proposal": {
+    "kind": "demand",
+    "recipient": "PT-2",
+    "amount_minor": 12600000,
+    "currency": "INR",
+    "letter_text": "We claim ₹1,26,000 for the loss of 14 March 2026.",
+    "attachment_ids": ["D-7"]
+  },
+  "evidence": [
+    { "document_id": "D-7", "page": 2, "fact": "Third party failed to give way" }
+  ],
+  "conflicts": [],
+  "versions": { "prompt": "negotiation-demand-1", "model": "configured-model" }
+}

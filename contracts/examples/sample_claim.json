@@ -1,0 +1,30 @@
+{
+  "description": "Shared invented sample claim (prompt Section 12). Invented data only. loss_date is ASSUMED (Q-A11).",
+  "claim": {
+    "id": "CL-1042",
+    "loss_type": "motor_damage",
+    "loss_date": "2026-03-14",
+    "jurisdiction": "DEMO",
+    "paid_minor": 19000000,
+    "deductible_minor": 1000000,
+    "salvage_minor": 2000000,
+    "currency": "INR",
+    "created_at": "2026-12-23T00:00:00Z"
+  },
+  "case_id": "C-1042",
+  "inputs": {
+    "third_party_fault_pct": 70,
+    "recovered_minor": 0,
+    "probability_pct": 60,
+    "remaining_cost_minor": 800000
+  },
+  "expected": {
+    "limitation_date": "2029-03-13",
+    "recoverable_minor": 12600000,
+    "expected_net_minor": 6760000
+  },
+  "key_documents": [
+    { "document_id": "D-1", "type": "claim_notes", "page": null, "fact": null },
+    { "document_id": "D-7", "type": "police_report", "page": 2, "fact": "Third party failed to give way" }
+  ]
+}
