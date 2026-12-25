@@ -1,29 +1,54 @@
-import { useState, type FormEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import { api } from '../api/client';
+import { Icon } from './icons';
 
+// The list of types is still open (Q-O5), so other names are allowed.
+const TYPES = ['claim notes', 'police report', 'policy', 'photo', 'repair bill', 'witness statement', 'policyholder statement', 'other driver statement', 'third party policy', 'medical report'];
+const HINTS: [RegExp, string][] = [
+  [/(third|other|tp).*polic|polic.*(third|other)/, 'third party policy'], [/police|fir\b|accident report/, 'police report'], [/witness/, 'witness statement'], [/(other driver|third party).*statement/, 'other driver statement'],
+  [/statement/, 'policyholder statement'], [/policy/, 'policy'], [/medical|hospital|injur/, 'medical report'], [/invoice|bill|repair|estimate/, 'repair bill'], [/photo|image|img|dsc|\.(png|jpe?g|webp|gif)$/, 'photo'], [/claim|note/, 'claim notes']];
+/** A first guess from the file name. The person can always change it. */
+export const guessType = (name: string) => HINTS.find(([p]) => p.test(name.toLowerCase().replace(/[_-]+/g, ' ')))?.[1] ?? '';
+
+interface Item { key: number; file: File; type: string; state: 'new' | 'sending' | 'added' | 'failed'; text?: string }
+
+/** Takes many files at once. They are sent one by one, because the API takes one file per request. */
 export function DocumentUpload({ caseId, onAdded }: { caseId: string; onAdded?: () => void }) {
-  const [state, setState] = useState<{ ok: boolean; text: string } | null>(null);
+  const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
-  async function submit(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const file = (form.elements.namedItem('file') as HTMLInputElement).files?.[0];
-    const type = (form.elements.namedItem('type') as HTMLInputElement).value.trim();
-    if (!file || !type) return setState({ ok: false, text: 'Choose a file and say what it is.' });
+  const [over, setOver] = useState(false);
+  const next = useRef(0);
+  const change = (key: number, more: Partial<Item>) => setItems((all) => all.map((x) => (x.key === key ? { ...x, ...more } : x)));
+  const add = (files: FileList | null) => { const more = [...(files ?? [])].map((file): Item => ({ key: next.current++, file, type: guessType(file.name), state: 'new' })); if (more.length) setItems((all) => [...all, ...more]); };
+  const open = items.filter((x) => x.state === 'new' || x.state === 'failed');
+
+  async function send() {
+    const untyped = open.filter((x) => !x.type.trim());
+    untyped.forEach((x) => change(x.key, { state: 'failed', text: 'Say what this file is first.' }));
+    if (untyped.length) return;
     setBusy(true);
-    try {
-      const d = await api.addDocument(caseId, file, type.toLowerCase().replace(/\s+/g, '_'));
-      setState({ ok: true, text: `${file.name} was added as ${d.id}.` });
-      form.reset();
-      onAdded?.();
-    } catch (err) { setState({ ok: false, text: (err as Error).message }); }
+    for (const x of open) {
+      change(x.key, { state: 'sending', text: undefined });
+      try {
+        const d = await api.addDocument(caseId, x.file, x.type.trim().toLowerCase().replace(/\s+/g, '_'));
+        change(x.key, { state: 'added', text: `${x.file.name} was added as ${d.id}.` });
+      } catch (err) { change(x.key, { state: 'failed', text: (err as Error).message }); }
+    }
     setBusy(false);
+    onAdded?.();
   }
-  return <form className="panel" onSubmit={submit} noValidate><h2>Add a document</h2>
-    <div className="form"><div><label htmlFor="file">File (PDF, image or text)</label><input id="file" name="file" type="file" className="field" accept="application/pdf,image/*,text/plain" /></div>
-      <div><label htmlFor="type">What is it?</label><input id="type" name="type" className="field" list="doc-types" placeholder="For example, police report" />
-        {/* The list of types is still open (Q-O5), so other names are allowed. */}
-        <datalist id="doc-types">{['claim notes', 'police report', 'policy', 'photo', 'repair bill', 'witness statement', 'policyholder statement'].map((t) => <option key={t} value={t} />)}</datalist></div></div>
-    {state && <div className={state.ok ? 'ok' : 'error'} role={state.ok ? 'status' : 'alert'}>{state.text}</div>}
-    <button className="btn" disabled={busy} style={{ marginTop: 14 }}>Add document</button></form>;
+
+  const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files); };
+  return <section className="panel upload"><h2>Add documents</h2>
+    <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
+      <Icon name="upload" size={30} /><span><b>Drop files here, or choose them</b>PDF, image or text, up to 10 MB each</span>
+      <input type="file" multiple disabled={busy} aria-label="Files" accept="application/pdf,image/*,text/plain" onChange={(e) => { add(e.target.files); e.target.value = ''; }} /></label>
+    {items.length > 0 && <ul className="files">{items.map((x) => <li key={x.key} className={x.state}><Icon name="file" />
+      <span className="file-name">{x.file.name}</span>
+      {x.state === 'added' ? <span className="tag good">Added</span> : <>
+        <input className="field" list="doc-types" aria-label={`What is ${x.file.name}?`} placeholder="What is it?" value={x.type} disabled={busy} onChange={(e) => change(x.key, { type: e.target.value, state: 'new', text: undefined })} />
+        <button className="link" disabled={busy} aria-label={`Remove ${x.file.name}`} onClick={() => setItems((all) => all.filter((y) => y.key !== x.key))}>Remove</button></>}
+      {x.text && <span className={x.state === 'failed' ? 'field-error' : 'muted small'} role={x.state === 'failed' ? 'alert' : 'status'}>{x.text}</span>}</li>)}</ul>}
+    <datalist id="doc-types">{TYPES.map((t) => <option key={t} value={t} />)}</datalist>
+    {open.length > 0 && <button className="btn main" disabled={busy} onClick={send}>{busy ? 'Adding' : open.length === 1 ? 'Add document' : `Add ${open.length} documents`}</button>}</section>;
 }

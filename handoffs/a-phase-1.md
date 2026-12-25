@@ -9,7 +9,7 @@ See `apps/web/README.md`.
 
 ## Still mocked
 - Every API reply, until role B's `apps/api` is ready.
-- The admin pages, which have no API in contract 1.0.
+- The admin pages, unless the API has the proposed `GET /admin/overview` (point 31).
 
 ## Change requests and questions
 1. **Login (B):** no endpoint gives a token. With the real API, the login page asks for a test token.
@@ -47,6 +47,31 @@ See `apps/web/README.md`.
 24. **Payment above the balance (D):** the rules give a negative balance, the payment agent is blocked, and the money is never counted or sent to finance. Should it become a `payment_mismatch` decision? For now the demo page refuses it.
 25. **Forgotten payment (D):** if a payment arrives while a reply waits for approval, and the reply is then rejected, the workflow never looks at the payment.
 
-Points 10, 16, 17, 19, 20 and 25 are fixed for the local run only, in `apps/web/local-api/team_fixes.py`. No teammate's file was changed.
+26. **Confidence and report (B and all, needs the team's yes):** three more proposed endpoints: `GET /cases/{id}/insights`, `GET /insights` (scores for the queue) and `GET /cases/{id}/report` (PDF). The score is not from the AI. Fixed checks give points: sources found on their page 40, no disagreement 30, needed papers 20, more than one document 10. High from 80, medium from 55. These numbers are testing values in `local-api/insights.py`.
+27. **Remarks counted as conflicts (C):** the model sometimes writes "No conflicts found" or a harmless remark in `conflicts`. The Check agent then turns "eligible" into "unclear" and the case goes to legal. A clearer `conflicts` text in `ANSWER_FORMAT` gave "eligible" in 7 of 7 answers, and real contradictions were still found in 8 of 8.
+28. **Text files with written page numbers (C):** a `.txt` file that says "=== Page 2 of 3 ===" is read as one page. The agents then cite page 2, the output check rejects it, and the case is blocked. PDFs work.
+29. **Third-party insurer is always "missing" for new claims (B, C):** the import cannot send it (Q-O1), and the Prove agent does not look for it in the documents.
+30. **Special situations (all, needs the team's and legal's yes):** fixed checks in `local-api/cautions.py` warn about six things. They never decide.
+    - **Both sides are our customers:** the case waits at Check, and legal decides.
+    - **Someone was hurt:** a warning only. The system still handles vehicle damage only. Injury money can be entered, but it stays apart from the claim, the letter and every total (point 35).
+    - **A policy was not active on the day of the accident:** a warning for legal. It reads only a period that is written in the policy.
+    - **No independent proof, only statements:** a warning, a lower score, and a list of papers to ask for.
+    - **Papers do not match the police report** (vehicle number or date): a warning and a lower score.
+    - **A paper was used in another case:** a warning and a lower score. It finds only exact copies. It cannot tell if a paper is real; that needs a check with the police, the garage or the hospital.
 
-Not started: Power BI (`reporting/`), a settlement screen with alternatives and value given up, and the web Docker image.
+    With one of these, or when the evidence disagrees, the approver must write a reason. The API refuses a decision without one.
+31. **Two more proposed endpoints (B):** `POST /cases/{id}/details` (the other side's name and insurer, whether they are also our customer, whether anyone was hurt) and `GET /admin/overview` (people, approvers, latest activity, rule values, service health; admin and compliance only). They answer points 7, 9 and 29.
+32. **Saved cases (B):** `local-api/saving.py` keeps the cases in files on one computer, and they survive a restart. The PostgreSQL database is still needed for more than one user.
+33. **Policy cover (C):** the dates are checked now, but not what a policy covers or up to which amount.
+34. **Offers and settlements (B, C, D, needs the team's yes):** the workflow has no way to ask for the settlement letter that the Ask agent can already write. For the local run, an offer is stored in `offers` with our own words for the status (`open`, `chosen`, `accepted`, `replaced`). When a person chooses it, the agent gets the task `settlement` and the amount as `settlement_minor`. After the approval, the agreed amount replaces the full one. Needed: an offer signal and this rule in `packages/rules` (D), and offers in the API (B).
+    - **Testing values, not decided:** a specialist may approve a settlement up to ₹2,00,000, a manager up to ₹10,00,000.
+    - **Open:** what happens if the agreed money never arrives.
+35. **Injury money (all, legal):** a specialist enters what we paid, the API shows the other side's share by the fault split, and legal decides: its own case, or leave it out. If this money may be recovered at all is a legal question.
+36. **Password sign-in (B):** `GET /login`, `POST /login` and `POST /logout`, off by default. The company sign-in should replace it.
+37. **Power BI (B):** `GET /reporting/{table}.csv` gives five tables without personal data. Role B's reporting views should replace it. See `reporting/README.md`.
+38. **Role C's newer branch:** `c/phase-3-integrated` merges into this branch without conflicts. In a separate copy, all team tests and all local API tests passed with it.
+
+Points 28 and 29 are solved in `local-api/server.py`, for the local run only.
+Points 10, 16, 17, 19, 20, 25 and 27 are fixed for the local run only, in `apps/web/local-api/team_fixes.py`. No teammate's file was changed.
+
+Not done: the Power BI report file itself (`.pbix`), which must be made in Power BI Desktop, and the web Docker image.

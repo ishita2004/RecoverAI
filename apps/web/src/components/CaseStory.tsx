@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { mockLogin } from '../api/client';
 import { users } from '../api/mockData';
 import type { Agent, CaseDetail, CaseEvent, Decision, Proposal } from '../api/types';
-import { AGENTS, DECISIONS, inr, stepName, time, words } from '../format';
+import { AGENTS, DECISIONS, initials, inr, stepName, time, words } from '../format';
 import { summary } from './AgentView';
 import { Table } from './ui';
 import '../case.css';
@@ -61,6 +61,11 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[]): Line | null
   const rules: Partial<Line> = { who: 'rules', name: 'Fixed rules' };
   switch (e.action) {
     case 'claim_imported': return line(`Opened the case from claim ${d.claim_id ?? c.claim_id}`, 'opened', typeof d.loss_date === 'string' ? { note: `Date of loss: ${d.loss_date}` } : {});
+    case 'details_added': return line(d.other_side ? `Named the other side: ${d.other_side}` : 'Added details about the other side', null, { note: [d.same_company === 'yes' && 'Also insured with us.', d.injury === 'yes' && 'Someone was hurt.'].filter(Boolean).join(' ') || undefined });
+    case 'offer_received': return line(`Offered ${money(d.amount_minor)} to end the matter`, 'reply', { figure: money(d.amount_minor) });
+    case 'offer_chosen': return line(`Asked for a settlement letter for ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
+    case 'injury_added': return line(`Entered ${money(d.amount_minor)} paid for an injury, kept apart from this claim`, null);
+    case 'injury_decided': return line(d.decision === 'follow_up' ? 'Injury money: follow it up as its own case' : 'Injury money: leave it out', null, { note: d.reason ? `“${d.reason}”` : undefined, decision: true });
     case 'document_added': return line('', e.actor === 'other_side' ? 'reply' : null, { docs: [words(String(d.type ?? 'document')).toLowerCase()] });
     case 'proposal_saved':
     case 'proposal_created':
@@ -133,7 +138,6 @@ function title({ kind, lines }: Chapter, c: CaseDetail): string {
   }[kind];
 }
 const day = (iso: string) => iso.slice(0, 10);
-const initials = (name: string) => (name.includes(' ') ? name.split(' ').map((w) => w[0]).join('').slice(0, 2) : name.replace(/^U-/, ''));
 const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s`);
 
 export function CaseStory({ c, proposals, events }: { c: CaseDetail; proposals: Proposal[]; events: CaseEvent[] }) {

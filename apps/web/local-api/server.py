@@ -6,17 +6,19 @@ One process runs everything, with no Docker:
   - a local Temporal server and role D's real worker and workflow
   - role D's real connectors app, called in-process, with its mock inbox
   - role C's six real agents
-All records are kept in memory (role D's CaseStore) and are lost on restart.
+The records live in memory (role D's CaseStore) and are saved in local-api/data after every step, so a restart
+continues where it stopped (saving.py). fresh-start.cmd puts them aside and prepares new sample cases.
 
 Cases at the start:
   - C-1042, the team's shared sample claim, starts from the beginning
-  - ten more invented cases from sample_cases.py, already at different stages.
+  - fourteen more invented cases from sample_cases.py, already at different stages.
     They went through the same workflow, rules, agents and connectors. Only then
     their times are moved into the past, before the first request is answered.
 
 AI model: if MODEL_BASE_URL is set, C-1042 and imported claims use that model. If
-not, C-1042 uses role C's prepared answers, and imported claims are blocked with a
-clear message. The ten sample cases always use prepared answers, never the model.
+not, or if nothing answers at that address, C-1042 uses role C's prepared answers,
+and imported claims are blocked with a clear message. The other sample cases always
+use prepared answers, never the model.
 
 Delete this folder when apps/api is ready.
 """
@@ -28,23 +30,25 @@ import logging
 import os
 import re
 import secrets
+import socket
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(Path(__file__).parent), str(ROOT), str(ROOT / "packages"), str(ROOT / "apps/worker"), str(ROOT / "apps/connectors")]
 
 
 def _load_model_settings() -> None:
-    """Read only the MODEL_* lines of the git-ignored .env file. Values are never printed."""
+    """Read only the MODEL_* and LOGIN_MODE lines of the git-ignored .env file. Values are never printed."""
     env = ROOT / ".env"
     if env.exists():
         for line in env.read_text(encoding="utf-8-sig").splitlines():
             key, sep, value = line.strip().partition("=")
-            if sep and key.startswith("MODEL_") and value.strip():
+            if sep and (key.startswith("MODEL_") or key == "LOGIN_MODE") and value.strip():
                 os.environ.setdefault(key, value.strip().strip("\"'"))
 
 
@@ -57,8 +61,10 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+from temporalio.common import WorkflowIDConflictPolicy  # noqa: E402
 from temporalio.testing import WorkflowEnvironment  # noqa: E402
-from temporalio.worker import Worker  # noqa: E402
+from temporalio import activity as temporal_activity  # noqa: E402
+from temporalio.worker import ActivityInboundInterceptor, Interceptor, Worker  # noqa: E402
 
 from agents.fixtures import sample_model_answers  # noqa: E402
 from agents.llm import ModelError, set_model_client  # noqa: E402
@@ -67,8 +73,14 @@ from connectors.mock_systems import MockSystems  # noqa: E402
 from connectors.payload_hash import payload_hash  # noqa: E402
 from connectors.records import Approval, InMemoryRecords, Proposal, User  # noqa: E402
 from documents.reader import OcrNotAvailable, UnsupportedDocumentType, checksum, read_pages  # noqa: E402
-from packages.rules import may_approve, percent_of, recoverable  # noqa: E402
+from packages.rules import expected_net, may_approve, percent_of, recoverable  # noqa: E402
+from packages.rules import settings as rule_settings  # noqa: E402
+import cautions  # noqa: E402
+import insights  # noqa: E402
+import login  # noqa: E402
+import reporting  # noqa: E402
 import sample_cases  # noqa: E402
+import saving  # noqa: E402
 import team_fixes  # noqa: E402
 from model import ConnectedModel  # noqa: E402
 from worker import activities, agent_calls, rule_inputs, settings  # noqa: E402
@@ -83,10 +95,13 @@ WEBHOOK_SECRET = os.environ.get("WEBHOOK_SECRET") or secrets.token_hex(16)
 STARTED = datetime.now(UTC).isoformat()
 FIRST_ID = 2000  # new records count from here, so an imported claim never gets the ID of a sample case
 SAMPLE_WAIT_SECONDS = 20.0  # a sample case that takes longer to prepare is left out
+DATA_DIR: Path | None = None  # set only when this file is started as a program, so tests never touch saved cases
+PASSWORD_LOGIN = os.environ.get("LOGIN_MODE") == "password"
 log = logging.getLogger("recoverai.local_api")
 
-# Authority limits are undecided, so all are 0.
-USERS = {u.id: u for u in (User(f"U-{i}", f"{name.split()[0].lower()}@example.com", name, role, 0) for i, (name, role) in enumerate(
+# The business has not decided the authority limits. These are testing values, only used for a settlement.
+SETTLEMENT_LIMITS = {"specialist": 200_000_00, "manager": 1_000_000_00}
+USERS = {u.id: u for u in (User(f"U-{i}", f"{name.split()[0].lower()}@example.com", name, role, SETTLEMENT_LIMITS.get(role, 0)) for i, (name, role) in enumerate(
     [("Asha Menon", "specialist"), ("Imran Shaikh", "manager"), ("Leela Nair", "legal"),
      ("Tom Dsouza", "finance"), ("Priya Das", "compliance"), ("Dev Rao", "admin")], start=1))}
 
@@ -94,6 +109,12 @@ USERS = {u.id: u for u in (User(f"U-{i}", f"{name.split()[0].lower()}@example.co
 
 _current_case: contextvars.ContextVar[str] = contextvars.ContextVar("current_case", default="")
 _current_run: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("current_run", default=None)
+
+
+def _settlement_letter(fact: str, document: str, page: str) -> dict[str, Any]:
+    return {"fact_ids": [fact], "disputed_points": [], "letter_body": (
+        "Dear Sir or Madam,\n\nThank you for your offer. We propose to resolve this claim for {{amount}}, subject to a written agreement.\n\n"
+        f"Our view of the accident has not changed ({document}, page {page}). This proposal is only meant to end the matter without further cost.\n\nYours faithfully,\nRecovery team")}
 
 
 class PreparedAnswers:
@@ -105,17 +126,19 @@ class PreparedAnswers:
         self.answers = sample_model_answers()
 
     async def complete_json(self, prompt_id: str, system: str, user: str) -> dict[str, Any]:
-        if sample := X.samples.get(_current_case.get()):
+        found = re.search(r'"id": "(F-\d+)",\s*"document_id": "([^"]+)",\s*"page": (\d+)', user)
+        if (sample := X.samples.get(_current_case.get())) and not (found and "settlement" in prompt_id):
             return sample_cases.answer(sample, prompt_id, user)
-        if _current_case.get() != SAMPLE_CASE_ID:
+        if not sample and _current_case.get() != SAMPLE_CASE_ID:
             raise ModelError("No AI model is connected. Set MODEL_BASE_URL, MODEL_NAME and MODEL_API_KEY in .env")
         agent = prompt_id.split("-")[0]
         if agent != "negotiation":
             return copy.deepcopy(self.answers[agent])
-        found = re.search(r'"id": "(F-\d+)",\s*"document_id": "(D-\d+)",\s*"page": (\d+)', user)
         if not found:
             raise ModelError("No fact to use in the letter")
         fact, document, page = found.groups()
+        if "settlement" in prompt_id:
+            return _settlement_letter(fact, document, page)
         opening = ("Thank you for your reply. We have read it and our position has not changed."
                    if "reply" in prompt_id else "We have paid our customer for the damage caused in this accident.")
         return {"fact_ids": [fact], "disputed_points": [], "letter_body": (
@@ -132,7 +155,9 @@ class ModelForCase:
         self.connected = ConnectedModel() if MODEL_CONNECTED else None
 
     def _choose(self) -> Any:
-        return self.connected if self.connected and _current_case.get() not in X.samples else self.prepared
+        case_id = _current_case.get()
+        prepared = case_id in X.samples or (case_id == SAMPLE_CASE_ID and not X.model_answers)
+        return self.connected if self.connected and not prepared else self.prepared
 
     @property
     def name(self) -> str:
@@ -140,6 +165,16 @@ class ModelForCase:
 
     async def complete_json(self, prompt_id: str, system: str, user: str) -> dict[str, Any]:
         return await self._choose().complete_json(prompt_id, system, user)
+
+
+def _model_answers() -> bool:
+    """True if something listens at the address of the AI model. It sends no question, so it costs nothing."""
+    url = urlsplit(os.environ.get("MODEL_BASE_URL", ""))
+    try:
+        with socket.create_connection((url.hostname or "", url.port or (80 if url.scheme == "http" else 443)), timeout=3):
+            return True
+    except OSError:
+        return False
 
 
 _run_agent = agent_calls.run_agent
@@ -163,10 +198,23 @@ async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, An
     _current_case.set(case_id)
     _current_run.set(run)
     X.running[case_id] = run
+    if agent == "negotiation" and (offer := _offer(case_id, "chosen")):
+        # Role D's workflow always asks for a reply. A person chose the offer, so the agent writes a settlement letter for that amount.
+        data["task"], data["rule_results"]["settlement_minor"] = "settlement", offer["amount_minor"]
     try:
-        return await _run_agent(agent, data)
+        output = await _run_agent(agent, data)
+        return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else output
     finally:  # also when the agent fails or is stopped
         X.running.pop(case_id, None)
+
+
+def _offer(case_id: str, *statuses: str) -> dict[str, Any] | None:
+    """The newest offer of the other side with one of these statuses: open, chosen, accepted or replaced (our words, Q-O5)."""
+    return next((o for o in reversed(STORE._cases[case_id]["offers"]) if o["status"] in statuses), None)
+
+
+def _cautions(case_id: str) -> list[dict[str, Any]]:
+    return cautions.find(STORE.case_file(case_id), X.details.get(case_id, {}), list(STORE._cases.values()))
 
 
 # ------------------------------------------------------------------ records the worker's store does not keep
@@ -178,8 +226,16 @@ class Extra:
         self.outputs: dict[str, dict[str, Any]] = {}      # proposal_id -> full AgentOutput
         self.files: dict[str, tuple[bytes, str]] = {}     # document_id -> bytes, content type
         self.created: dict[str, str] = {}                 # case_id -> time
+        self.details: dict[str, dict[str, Any]] = {}      # case_id -> what the person said about the other side
+        self.model_answers = False                        # checked at the start
         self.closed: dict[str, str] = {}
-        self.samples: dict[str, sample_cases.Sample] = {s.id: s for s in sample_cases.all_cases(date.today())}
+        self.deals: dict[str, dict[str, Any]] = {}        # case_id -> the agreed settlement
+        self.injuries: dict[str, dict[str, Any]] = {}     # case_id -> money paid for an injury, kept apart from the claim
+        self.done: dict[str, list[Any]] = {}              # workflow -> its last finished step and the answer
+        self.samples_day = date.today()
+        self.samples: dict[str, sample_cases.Sample] = {}
+        self.disk: saving.Files | None = None             # None until everything is ready to be saved
+        self.action_log: Any = None
         self.running: dict[str, dict[str, Any]] = {}      # case_id -> the agent run going on now
         self.runs: dict[str, list[dict[str, Any]]] = {}   # case_id -> finished agent runs, oldest first
         self.counted: set[str] = set()                    # payments that are part of recovered_minor
@@ -193,6 +249,31 @@ class Extra:
 
 
 X = Extra()
+
+
+def _save() -> None:
+    if X.disk:
+        X.disk.save(STORE, X)
+
+
+_compute = rule_inputs.compute
+
+
+def _compute_with_deal(case_file: dict[str, Any], incoming_payment_id: str | None = None, today: date | None = None) -> dict[str, Any]:
+    """Role D's rules, and after an agreed settlement the agreed amount instead of the full one."""
+    results = _compute(case_file, incoming_payment_id, today)
+    deal, case = X.deals.get(case_file["case"]["id"]), case_file["case"]
+    if not deal or "recoverable_minor" not in results:
+        return results
+    left = deal["amount_minor"] - ((case.get("recovered_minor") or 0) - deal["recovered_before_minor"])
+    results["recoverable_minor"] = left
+    if "expected_net_minor" in results and left >= 0:
+        results["expected_net_minor"] = expected_net(left, case["probability_pct"], case["remaining_cost_minor"])
+    if "balance_minor" in results:
+        results["balance_minor"] = left - next(p["amount_minor"] for p in case_file["payments"] if p["id"] == incoming_payment_id)
+    return results
+
+
 _save_proposal, _update_case = STORE.save_proposal, STORE.update_case
 
 
@@ -211,7 +292,7 @@ def _save_full_proposal(case_id: str, agent: str, decision_type: str | None, out
     if agent == "detection" and proposal.get("third_party_name") and not any(p["role"] == "third_party" for p in case_file["parties"]):
         # OPEN (Q-O1): an imported claim has no party details, so the name the Find agent found is used.
         case_file["parties"].append({"id": STORE._next("PT"), "case_id": case_id, "role": "third_party",
-                                     "name": proposal["third_party_name"], "insurer": None, "contact": None})
+                                     "name": proposal["third_party_name"], "insurer": cautions.their_insurer(case_file), "contact": None})
     return pid
 
 
@@ -239,8 +320,10 @@ def _count_payment(case_id: str, payment_id: str) -> None:
 # ------------------------------------------------------------------ start and stop
 
 async def _start_workflow(case_id: str) -> None:
+    await X.temporal.start_workflow(RecoveryCaseWorkflow.run, case_id, id=f"case-{case_id}", task_queue=X.queue,
+                                    id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING)  # it may already run after a sudden stop
     X.started.add(case_id)
-    await X.temporal.start_workflow(RecoveryCaseWorkflow.run, case_id, id=f"case-{case_id}", task_queue=X.queue)
+    _save()
 
 
 async def _start_after_wait(case_id: str) -> None:
@@ -251,11 +334,32 @@ async def _start_after_wait(case_id: str) -> None:
     await _start_workflow(case_id)
 
 
+class SaveEachStep(Interceptor):
+    """Saves the cases before Temporal hears that a step is done, and never does the same step twice (see saving.py)."""
+
+    def intercept_activity(self, next: ActivityInboundInterceptor) -> ActivityInboundInterceptor:
+        return _Saved(next)
+
+
+class _Saved(ActivityInboundInterceptor):
+    async def execute_activity(self, input: Any) -> Any:
+        info = temporal_activity.info()
+        step = f"{info.workflow_run_id}:{info.activity_id}"
+        last = X.done.get(info.workflow_id)
+        if last and last[0] == step:
+            return last[1]
+        result = await super().execute_activity(input)
+        X.done[info.workflow_id] = [step, result]
+        _save()
+        return result
+
+
 async def _signal(case_id: str, name: str, data: dict[str, Any]) -> None:
+    _save()  # the workflow must never know more than the saved cases
     await X.temporal.get_workflow_handle(f"case-{case_id}").signal(name, data)
 
 
-# ------------------------------------------------------------------ the ten sample cases
+# ------------------------------------------------------------------ the sample cases
 
 DECIDES = {"eligibility_unclear": "U-3", "payment_mismatch": "U-4"}  # the other decisions belong to the specialist, U-1
 
@@ -314,6 +418,8 @@ async def _prepare_sample(s: sample_cases.Sample) -> None:
             await _newest_event(s.id, _other_sides_turn)
             if step.action == "reply":
                 await receive_reply(ReplyIn(case_id=s.id, text=step.text))
+            elif step.action == "offer":
+                await receive_offer(OfferIn(case_id=s.id, text=step.text, amount_minor=step.amount_minor))
             else:
                 await receive_payment(PaymentIn(case_id=s.id, bank_reference=step.text, amount_minor=step.amount_minor))
     kind, value = s.target
@@ -343,17 +449,37 @@ async def lifespan(_: FastAPI):
     STORE.__init__()
     STORE._counter = FIRST_ID
     X.__init__()
+    disk = None
+    if DATA_DIR:
+        worker_code = ROOT / "apps/worker/worker"
+        disk = saving.Files(DATA_DIR, saving.code_version(worker_code / "workflow.py", worker_code / "stages.py", Path(team_fixes.__file__)))
+    continues = bool(disk and disk.prepare())
+    connectors = create_app(X.records, X.systems)
+    X.action_log = connectors.state.log
+    waiting = disk.load(STORE, X) if continues else []
+    X.samples = {s.id: s for s in sample_cases.all_cases(X.samples_day)}
+    X.model_answers = MODEL_CONNECTED and await asyncio.to_thread(_model_answers)
+    if MODEL_CONNECTED and not X.model_answers:
+        log.warning("Nothing answers at the address of the AI model. The sample claims still work. New claims need the model.")
     team_fixes.apply()
     STORE.save_proposal, STORE.update_case = _save_full_proposal, _update_case_and_time
-    agent_calls.run_agent = _run_agent_with_case
+    agent_calls.run_agent, rule_inputs.compute = _run_agent_with_case, _compute_with_deal
     set_model_client(ModelForCase())
-    activities.CONNECTORS_TRANSPORT = httpx.ASGITransport(app=create_app(X.records, X.systems))
-    async with await WorkflowEnvironment.start_local() as env:
+    activities.CONNECTORS_TRANSPORT = httpx.ASGITransport(app=connectors)
+    async with await WorkflowEnvironment.start_local(dev_server_database_filename=str(disk.workflows) if disk else None, dev_server_extra_args=saving.FAST_FILE if disk else []) as env:
         X.temporal = env.client
-        async with Worker(env.client, task_queue=X.queue, workflows=[RecoveryCaseWorkflow], activities=activities.ALL):
-            await asyncio.gather(*(_prepare_or_drop(s) for s in X.samples.values()))
-            await _start_workflow(SAMPLE_CASE_ID)
+        async with Worker(env.client, task_queue=X.queue, workflows=[RecoveryCaseWorkflow], activities=activities.ALL, interceptors=[SaveEachStep()]):
+            if not continues:
+                await asyncio.gather(*(_prepare_or_drop(s) for s in X.samples.values()))
+            X.disk = disk
+            _save()
+            if SAMPLE_CASE_ID not in X.started:
+                await _start_workflow(SAMPLE_CASE_ID)
+            for case_id in waiting:
+                X.starting[case_id] = asyncio.create_task(_start_after_wait(case_id))
             yield
+            _save()
+            X.disk = None  # what happens while everything stops belongs to the next start
             for task in X.starting.values():
                 task.cancel()
 
@@ -361,6 +487,14 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="RecoverAI temporary local API", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET", "POST"],
                    allow_headers=["Authorization", "Content-Type"])
+
+
+@app.middleware("http")
+async def _save_changes(request: Request, call_next: Any) -> Any:
+    response = await call_next(request)
+    if request.method == "POST" and response.status_code < 400:
+        _save()
+    return response
 
 
 # ------------------------------------------------------------------ errors, login, helpers
@@ -386,9 +520,10 @@ async def _bad_request(_: Request, e: RequestValidationError) -> JSONResponse:
 
 
 def signed_in(authorization: str = Header("")) -> User:
-    """Mock login: the token is 'mock-<user id>'. Anyone on this computer can use it."""
-    user = USERS.get(authorization.removeprefix("Bearer mock-"))
-    if user is None or not authorization.startswith("Bearer mock-"):
+    """Mock login: the token is 'mock-<user id>', and anyone on this computer can use it. With LOGIN_MODE=password only real tokens work."""
+    token = authorization.removeprefix("Bearer ")
+    user = USERS.get(login.user_of(token) or "") if PASSWORD_LOGIN else USERS.get(token.removeprefix("mock-")) if token.startswith("mock-") else None
+    if user is None or not authorization.startswith("Bearer "):
         raise ApiError(401, "not_signed_in", "Please sign in again.")
     return user
 
@@ -451,6 +586,36 @@ class DecisionRequest(Strict):
     changed_output: dict[str, Any] | None
 
 
+class SignIn(Strict):
+    email: str = Field(max_length=200)
+    password: str = Field(max_length=200)
+
+
+@app.get("/login")  # PROPOSED by role A, like the two below
+async def login_mode():
+    return {"mode": "password" if PASSWORD_LOGIN else "choose"}
+
+
+@app.post("/login", status_code=201)
+async def sign_in(body: SignIn):
+    if not PASSWORD_LOGIN:
+        raise ApiError(409, "conflict", "Password sign-in is off.")
+    user = next((u for u in USERS.values() if u.email == body.email.strip().lower()), None)
+    try:
+        token = await asyncio.to_thread(login.sign_in, body.email, body.password, user.id if user else None)
+    except login.TooManyTries:
+        raise ApiError(429, "too_many_tries", "Too many wrong passwords. Try again in five minutes.") from None
+    if not token:
+        raise ApiError(401, "not_signed_in", "The email or the password is wrong.")
+    return {"token": token}
+
+
+@app.post("/logout", status_code=204)
+async def sign_out(authorization: str = Header("")):
+    login.sign_out(authorization.removeprefix("Bearer "))
+    return Response(status_code=204)
+
+
 @app.get("/me")
 async def me(user: User = Depends(signed_in)):
     return {"id": user.id, "email": user.email, "name": user.name, "role": user.role,
@@ -459,9 +624,9 @@ async def me(user: User = Depends(signed_in)):
 
 @app.get("/cases")
 async def list_cases(_: User = Depends(signed_in)):
-    # Q-O10 is open: highest expected net first, then nearest time limit; unknown last.
+    # Q-O10 is open: finished cases last. Before that the highest expected net first, then the nearest time limit; unknown last.
     cases = [_case(STORE.case_file(c)) for c in list(STORE._cases)]
-    cases.sort(key=lambda c: (c["expected_net_minor"] is None, -(c["expected_net_minor"] or 0), c["limitation_date"] or "9999"))
+    cases.sort(key=lambda c: (c["stage"] not in OPEN_STAGES, c["expected_net_minor"] is None, -(c["expected_net_minor"] or 0), c["limitation_date"] or "9999"))
     return _page(cases)
 
 
@@ -489,7 +654,7 @@ async def list_proposals(case_id: str, _: User = Depends(signed_in)):
     return _page(rows)
 
 
-# The next two are PROPOSED by role A, not in contract 1.0. Their fields are in src/api/types.ts.
+# The rest of this part is PROPOSED by role A, not in contract 1.0. The fields are in src/api/types.ts.
 
 @app.get("/cases/{case_id}/valuation")
 async def valuation(case_id: str, _: User = Depends(signed_in)):
@@ -517,6 +682,8 @@ async def valuation(case_id: str, _: User = Depends(signed_in)):
         if case["recovered_minor"]:
             change("recovered", -case["recovered_minor"])
         still_open = rules["recoverable_minor"]
+        if case_id in X.deals:
+            change("given_up", still_open - lines[-1]["to_minor"])
         total("recoverable", still_open)
         if case["stage"] != "closed" and "expected_net_minor" in rules:  # a closed case expects nothing more
             probability = rules["probability_pct"]
@@ -532,6 +699,39 @@ async def activity(case_id: str, _: User = Depends(signed_in)):
     running = X.running.get(case_id)
     return {"running": {**running, "started_at": _z(running["started_at"])} if running else None,
             "runs": [{**r, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])]}
+
+
+async def _insights(case_id: str, user: User) -> dict[str, Any]:
+    return insights.build(_case_file(case_id), (await list_proposals(case_id, user))["items"], date.today(), _cautions(case_id))
+
+
+@app.get("/cases/{case_id}/insights")
+async def case_insights(case_id: str, user: User = Depends(signed_in)):
+    """How well the documents support the answers, and what a person should look at."""
+    return await _insights(case_id, user)
+
+
+@app.get("/insights")
+async def all_insights(user: User = Depends(signed_in)):
+    """The score of every case, for the queue."""
+    rows = [await _insights(c, user) for c in list(STORE._cases)]
+    return _page([{"case_id": r["case_id"], "score": c["score"] if (c := r["confidence"]) else None, "level": c["level"] if c else None, "cautions": [x["title"] for x in r["cautions"]]} for r in rows])
+
+
+DECISION_TITLES = {"eligibility_unclear": "Can we recover", "fault_split": "Fault split", "write_off": "Write-off", "demand_issue": "Demand letter",
+                   "reply_issue": "Reply", "settlement": "Settlement", "legal_action": "Legal action", "payment_mismatch": "Payment"}
+
+
+@app.get("/cases/{case_id}/report")
+async def case_report(case_id: str, user: User = Depends(signed_in)):
+    try:
+        import report  # needs fpdf2, which an older .venv does not have yet
+    except ModuleNotFoundError:
+        raise ApiError(503, "not_ready", "The report needs one more package. Close the app and start it again with start-local.cmd.") from None
+    events = list(reversed((await list_events(case_id, user))["items"]))
+    pdf = report.build(await get_case(case_id, user), await _insights(case_id, user), (await list_proposals(case_id, user))["items"], await valuation(case_id, user),
+                       await extras(case_id, user), events, _case_file(case_id)["documents"], {u.id: f"{u.name}, {u.role}" for u in USERS.values()}, DECISION_TITLES, datetime.now(UTC))
+    return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="RecoverAI-report-{case_id}.pdf"'})
 
 
 @app.post("/claims/import", status_code=201)
@@ -557,8 +757,45 @@ async def import_claim(body: ClaimImport, user: User = Depends(signed_in)):
     return _case(STORE.case_file(case_id))
 
 
+class ClaimDetails(Strict):
+    """PROPOSED by role A (Q-O1): what the contract's import cannot carry."""
+    third_party_name: str = Field("", max_length=120)
+    third_party_insurer: str = Field("", max_length=120)
+    same_company: bool = False
+    injury: Literal["yes", "no", "not_known"] = "not_known"
+
+
+@app.post("/cases/{case_id}/details", status_code=201)
+async def add_details(case_id: str, body: ClaimDetails, user: User = Depends(signed_in)):
+    _case_file(case_id)
+    if case_id in X.started or case_id in X.starting or case_id in X.details:
+        raise ApiError(409, "conflict", "These details can only be added once, before the agents start.")
+    X.details[case_id] = {"same_company": body.same_company, "injury": body.injury}
+    if name := body.third_party_name.strip():
+        STORE._cases[case_id]["parties"].append({"id": STORE._next("PT"), "case_id": case_id, "role": "third_party", "name": name,
+                                                 "insurer": body.third_party_insurer.strip() or None, "contact": None})
+    STORE.add_event(case_id, user.id, "details_added", {"other_side": name, "same_company": "yes" if body.same_company else "no", "injury": body.injury})
+    return {"case_id": case_id, **X.details[case_id]}
+
+
+_PAGE_LINE = re.compile(r"^\W*page\s+(\d+)\s+of\s+(\d+)\b.*$", re.IGNORECASE | re.MULTILINE)
+
+
+def _with_real_pages(data: bytes) -> bytes:
+    """A text file that says "=== Page 2 of 3 ===" gets a real page there. Otherwise the agents name a page that does not exist."""
+    text = data.decode("utf-8", errors="replace")
+    marks = list(_PAGE_LINE.finditer(text))
+    if "\f" in text or len(marks) < 2 or [int(m[1]) for m in marks] != list(range(1, len(marks) + 1)) or {int(m[2]) for m in marks} != {len(marks)}:
+        return data
+    for m in reversed(marks[1:]):
+        text = text[:m.start()] + "\f" + text[m.start():]
+    return text.encode()
+
+
 def _add_document(case_id: str, data: bytes, content_type: str, doc_type: str, actor: str) -> dict[str, Any]:
     doc_id = STORE._next("D")
+    if content_type == "text/plain":
+        data = _with_real_pages(data)
     try:
         pages = [p.model_dump() for p in read_pages(doc_id, data, content_type)]
     except (UnsupportedDocumentType, OcrNotAvailable) as e:
@@ -618,8 +855,11 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     if p["status"] != "pending":
         raise ApiError(409, "conflict", "A decision was already recorded for this suggestion.")
     payload = p["output"]
+    conflicts = X.outputs[proposal_id]["conflicts"]
     if not may_approve(user.role, user.authority_limit_minor, p["decision_type"], payload.get("amount_minor", 0)):
         raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot decide this. Nothing was changed.")
+    if not body.reason.strip() and cautions.needs_reason({"decision_type": p["decision_type"], "conflicts": conflicts}, _cautions(p["case_id"])):
+        raise ApiError(400, "invalid_request", "Something on this case needs a closer look, so write a reason first.")
     if body.decision == "change":
         new, field = body.changed_output, EDITABLE.get(p["agent"])
         if new is None:
@@ -641,8 +881,16 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     if body.decision != "reject":
         if p["decision_type"] == "fault_split":
             STORE.update_case(case_id, third_party_fault_pct=payload["third_party_fault_pct"])
+        elif p["decision_type"] == "settlement" and (offer := _offer(case_id, "chosen")):
+            offer["status"] = "accepted"
+            X.deals[case_id] = {"offer_id": offer["id"], "amount_minor": payload["amount_minor"],
+                                "recovered_before_minor": STORE.case_file(case_id)["case"]["recovered_minor"]}
+            rules = rule_inputs.compute(STORE.case_file(case_id))
+            _update_case(case_id, recoverable_minor=rules["recoverable_minor"], expected_net_minor=rules.get("expected_net_minor"))
         elif p["decision_type"] == "payment_mismatch" and payload["match"] in ("partial", "full"):
             _count_payment(case_id, payload["payment_id"])
+    elif p["decision_type"] == "settlement" and (offer := _offer(case_id, "chosen")):
+        offer["status"] = "open"
     STORE.add_event(case_id, user.id, "decision_recorded", {"proposal_id": proposal_id, "decision": body.decision, "reason": body.reason})
     await _signal(case_id, "decision_recorded", {"proposal_id": proposal_id, "approval_id": approval.id, "decision": body.decision})
     return {**approval.__dict__, "expires_at": _z(approval.expires_at.isoformat()), "created_at": _z(now.isoformat())}
@@ -712,6 +960,10 @@ class PaymentIn(Strict):
     currency: Literal["INR"] = "INR"
 
 
+class OfferIn(ReplyIn):
+    amount_minor: int = Field(gt=0, strict=True)
+
+
 def _webhook(x_webhook_secret: str = Header("")) -> None:
     if not secrets.compare_digest(x_webhook_secret.encode(), WEBHOOK_SECRET.encode()):
         raise ApiError(401, "not_signed_in", "The webhook secret is wrong.")
@@ -743,6 +995,121 @@ async def receive_payment(body: PaymentIn):
     return {"payment_id": pid}
 
 
+# ------------------------------------------------------------------ offers and injury money (PROPOSED by role A)
+
+async def receive_offer(body: OfferIn) -> dict[str, Any]:
+    """The other side offers less than we ask. The offer is a letter too, so the Ask agent first drafts the usual answer to it."""
+    _waiting_for_other_side(body.case_id)
+    case_file = STORE._cases[body.case_id]
+    if body.case_id in X.deals or _offer(body.case_id, "chosen"):
+        raise ApiError(409, "conflict", "A settlement is already agreed, or waits for approval.")
+    if body.amount_minor >= (case_file["case"]["recoverable_minor"] or 0):
+        raise ApiError(400, "invalid_request", "This is not less than we ask for. Send it as a payment.")
+    row = _add_document(body.case_id, body.text.encode(), "text/plain", "letter", "other_side")
+    for old in case_file["offers"]:
+        old["status"] = "replaced"
+    offer = {"id": STORE._next("O"), "demand_id": case_file["demands"][-1]["id"], "amount_minor": body.amount_minor, "currency": "INR",
+             "terms": None, "status": "open", "created_at": datetime.now(UTC).isoformat(), "document_id": row["id"]}
+    case_file["offers"].append(offer)
+    STORE.add_event(body.case_id, "other_side", "offer_received", {"offer_id": offer["id"], "amount_minor": body.amount_minor})
+    await _signal(body.case_id, "reply_received", {"document_id": row["id"]})
+    return {"offer_id": offer["id"]}
+
+
+def _with_limit(amount_minor: int) -> list[str]:
+    return [f"{u.name}, {u.role}" for u in USERS.values() if may_approve(u.role, u.authority_limit_minor, "settlement", amount_minor)]
+
+
+@app.get("/cases/{case_id}/extras")
+async def extras(case_id: str, _: User = Depends(signed_in)):
+    """The newest offer beside the choice to keep asking, and the injury money. Every number comes from packages/rules."""
+    case_file = _case_file(case_id)
+    case, claim = case_file["case"], case_file["claim"]
+    offer, view = _offer(case_id, "open", "chosen", "accepted"), None
+    if offer:
+        fault, before = case["third_party_fault_pct"], X.deals.get(case_id, case_file["case"] | {"recovered_before_minor": case["recovered_minor"]})["recovered_before_minor"]
+        ask = recoverable(claim["paid_minor"], claim["deductible_minor"], claim["salvage_minor"], fault, before)
+        net = expected_net(ask, case["probability_pct"], case["remaining_cost_minor"])
+        view = {**{k: offer[k] for k in ("id", "amount_minor", "status", "document_id")}, "created_at": _z(offer["created_at"]), "gives_up_minor": ask - offer["amount_minor"],
+                "keep_asking": {"recoverable_minor": ask, "probability_pct": case["probability_pct"], "remaining_cost_minor": case["remaining_cost_minor"], "expected_net_minor": net},
+                "better_by_minor": offer["amount_minor"] - net, "approvers": _with_limit(offer["amount_minor"])}
+    injury = X.injuries.get(case_id)
+    if injury:
+        fault = case["third_party_fault_pct"]
+        injury = {**injury, "share_minor": None if fault is None else percent_of(injury["paid_minor"], fault)}
+    return {"case_id": case_id, "offer": view, "injury": injury}
+
+
+class Reason(Strict):
+    reason: str = Field(max_length=2000)
+
+
+@app.post("/cases/{case_id}/offers/{offer_id}/choose", status_code=202)
+async def choose_offer(case_id: str, offer_id: str, body: Reason, user: User = Depends(signed_in)):
+    """Asks the agent for a settlement letter instead of the usual answer. Nothing is agreed until a person with a high enough limit approves that letter."""
+    case_file, offer = _case_file(case_id), _offer(case_id, "open")
+    if not may_approve(user.role, user.authority_limit_minor, "reply_issue", 0):
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
+    if not body.reason.strip():
+        raise ApiError(400, "invalid_request", "Write why this offer is good enough.")
+    if not offer or offer["id"] != offer_id:
+        raise ApiError(409, "conflict", "This offer is not open any more.")
+    if case_id in X.running or case_file["case"]["stage"] != "negotiate":
+        raise ApiError(409, "conflict", "An agent is still working on this case, or a payment came in. Try again in a moment.")
+    waiting = next((p for p in case_file["proposals"] if p["status"] == "pending"), None)
+    offer["status"] = "chosen"
+    STORE.add_event(case_id, user.id, "offer_chosen", {"offer_id": offer_id, "amount_minor": offer["amount_minor"], "reason": body.reason})
+    if waiting:  # the usual answer is not needed any more
+        await record_decision(waiting["id"], DecisionRequest(decision="reject", reason="We follow the offer instead.", changed_output=None), user)
+    await _signal(case_id, "reply_received", {"document_id": offer["document_id"]})
+    return {"offer_id": offer_id}
+
+
+class InjuryIn(Strict):
+    paid_minor: int = Field(gt=0, strict=True)
+
+
+class InjuryDecision(Strict):
+    decision: Literal["follow_up", "leave_out"]
+    reason: str = Field(max_length=2000)
+
+
+@app.post("/cases/{case_id}/injury", status_code=201)
+async def add_injury(case_id: str, body: InjuryIn, user: User = Depends(signed_in)):
+    """Money we paid for an injury. It never enters the claim, the letter or the totals: the team has no rule for it, so legal decides what to do."""
+    _case_file(case_id)
+    if user.role not in ("specialist", "legal"):
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
+    if X.injuries.get(case_id, {}).get("decision"):
+        raise ApiError(409, "conflict", "Legal already decided about the injury money.")
+    X.injuries[case_id] = {"paid_minor": body.paid_minor, "decision": None, "reason": None}
+    STORE.add_event(case_id, user.id, "injury_added", {"amount_minor": body.paid_minor})
+    return await extras(case_id, user)
+
+
+@app.post("/cases/{case_id}/injury/decision", status_code=201)
+async def decide_injury(case_id: str, body: InjuryDecision, user: User = Depends(signed_in)):
+    _case_file(case_id)
+    if user.role != "legal":
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot decide this. Nothing was changed.")
+    if not body.reason.strip():
+        raise ApiError(400, "invalid_request", "Write a reason first.")
+    injury = X.injuries.get(case_id)
+    if not injury or injury["decision"]:
+        raise ApiError(409, "conflict", "There is no injury money waiting for a decision.")
+    injury.update(decision=body.decision, reason=body.reason)
+    STORE.add_event(case_id, user.id, "injury_decided", {"decision": body.decision, "reason": body.reason})
+    return await extras(case_id, user)
+
+
+# ------------------------------------------------------------------ tables for Power BI (PROPOSED by role A)
+
+@app.get("/reporting/{table}.csv")
+async def reporting_table(table: Literal["cases", "decisions", "payments", "agent_runs", "months"], _: User = Depends(signed_in)):
+    """Read-only, and without names, letters or other personal data."""
+    return Response(reporting.table(table, STORE, X, USERS, OPEN_STAGES), media_type="text/csv; charset=utf-8")
+
+
 # ------------------------------------------------------------------ the pretend other side, for demos
 
 @app.get("/other-side", response_class=HTMLResponse)
@@ -770,6 +1137,11 @@ async def demo_reply(body: ReplyIn):
     return await receive_reply(body)
 
 
+@app.post("/other-side/offer", status_code=202)
+async def demo_offer(body: OfferIn):
+    return await receive_offer(body)
+
+
 @app.post("/other-side/payment", status_code=202)
 async def demo_payment(body: PaymentIn):
     # The rules have no answer yet for a payment above the balance (role D), so the demo page refuses it.
@@ -783,13 +1155,48 @@ async def demo_payment(body: PaymentIn):
     return await receive_payment(body)
 
 
+# ------------------------------------------------------------------ the admin pages (PROPOSED by role A)
+
+@app.get("/admin/overview")
+async def admin_overview(user: User = Depends(signed_in)):
+    """What this local copy is really using. Every value is read from the running parts, none is written here for show."""
+    if user.role not in ("admin", "compliance"):
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot open this page.")
+    X.model_answers = MODEL_CONNECTED and await asyncio.to_thread(_model_answers)
+    try:
+        workflow = await asyncio.wait_for(X.temporal.service_client.check_health(), 3)
+    except Exception:
+        workflow = False
+    events = sorted(STORE.events, key=lambda e: e["created_at"], reverse=True)[:100]
+    documents = sum(len(f["documents"]) for f in STORE._cases.values())
+    return {
+        "users": [await me(u) for u in USERS.values()],
+        "approvers": [{"decision_type": t, "roles": sorted(roles)} for t, roles in rule_settings.APPROVER_ROLES.items()],
+        "events": [_with_time(e) for e in events],
+        "settings": [*({"name": f"Time limit in {place}", "value": f"{days:,} days from the loss"} for place, days in rule_settings.LIMITATION_DAYS.items()),
+                     {"name": "An approval expires after", "value": f"{APPROVAL_DAYS} days"},
+                     *({"name": f"Settlement limit, {role}", "value": sample_cases.format_inr(limit)} for role, limit in SETTLEMENT_LIMITS.items()),
+                     {"name": "Sign-in", "value": "Email and password" if PASSWORD_LOGIN else "Choose a person, no password"},
+                     {"name": "Wait for a reply before a reminder", "value": f"{settings.REPLY_WAIT_DAYS} days"},
+                     {"name": "Reminders at most", "value": str(settings.MAX_REMINDERS)},
+                     {"name": "Agents start after the last document", "value": f"{START_WAIT_SECONDS:g} seconds"},
+                     {"name": "Largest file", "value": f"{MAX_FILE_BYTES // 1024 // 1024} MB"}],
+        "services": [{"name": "API", "ok": True, "note": "Answered this request."},
+                     {"name": "Workflow", "ok": bool(workflow), "note": f"{len(X.started | set(X.samples))} cases started." if workflow else "It does not answer."},
+                     {"name": "AI model", "ok": X.model_answers, "note": "It answers." if X.model_answers else
+                      "It does not answer. Sample claims still work, new claims do not." if MODEL_CONNECTED else "None is set. Sample claims still work, new claims do not."},
+                     {"name": "Letters", "ok": True, "note": f"{len(X.systems.mailbox.received)} sent to the demo inbox."},
+                     {"name": "Documents", "ok": True, "note": f"{documents} saved on this computer. They are still here after a restart." if X.disk else f"{documents} kept in memory. They are lost when the API stops."}]}
+
+
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": "connected" if MODEL_CONNECTED else "prepared answers for the sample cases only"}
+    return {"status": "ok", "model": ("connected" if X.model_answers else "set, but it does not answer") if MODEL_CONNECTED else "prepared answers for the sample cases only"}
 
 
 if __name__ == "__main__":
     import uvicorn
+    DATA_DIR = Path(__file__).parent / "data"
     print("AI model:", "connected" if MODEL_CONNECTED else "none, using prepared answers for the sample cases only")
     print("The other side (inbox, reply, pay): http://localhost:8000/other-side")
     uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")

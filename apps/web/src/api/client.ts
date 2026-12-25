@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, Approval, Case, CaseDetail, CaseDocument, CaseEvent, ClaimImport, DecisionRequest, Page, PortfolioMetrics, Proposal, User, Valuation } from './types';
+import type { Activity, AdminOverview, Approval, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, ClaimDetails, ClaimImport, DecisionRequest, Extras, Insights, Page, PortfolioMetrics, Proposal, User, Valuation } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
@@ -69,4 +69,16 @@ export const api = {
   // Proposed endpoints: null when this API does not have them.
   valuation: (c: string) => optional(get<Valuation>(`/cases/${id(c)}/valuation`)),
   activity: (c: string) => optional(get<Activity>(`/cases/${id(c)}/activity`)),
+  insights: (c: string) => optional(get<Insights>(`/cases/${id(c)}/insights`)),
+  scores: () => optional(all<CaseScore>('/insights')),
+  addDetails: (c: string, body: ClaimDetails) => optional(post<object>(`/cases/${id(c)}/details`, body)),
+  extras: (c: string) => optional(get<Extras>(`/cases/${id(c)}/extras`)),
+  chooseOffer: (c: string, offer: string, reason: string) => post<object>(`/cases/${id(c)}/offers/${id(offer)}/choose`, { reason }),
+  addInjury: (c: string, paid_minor: number) => post<Extras>(`/cases/${id(c)}/injury`, { paid_minor }),
+  decideInjury: (c: string, decision: 'follow_up' | 'leave_out', reason: string) => post<Extras>(`/cases/${id(c)}/injury/decision`, { decision, reason }),
+  loginMode: async () => (await optional(get<{ mode: 'password' | 'choose' }>('/login')))?.mode ?? 'choose',
+  signIn: async (email: string, password: string) => (await post<{ token: string }>('/login', { email, password })).token,
+  signOut: () => send('/logout', { method: 'POST' }),
+  admin: () => optional(get<AdminOverview>('/admin/overview')),
+  report: async (c: string) => (await send(`/cases/${id(c)}/report`)).blob(),
 };

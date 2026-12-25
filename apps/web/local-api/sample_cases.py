@@ -1,4 +1,4 @@
-"""Ten invented sample cases, so the local app has a realistic queue. Everything here is made up.
+"""Fourteen invented sample cases, so the local app has a realistic queue. Everything here is made up.
 
 What is prepared here: the documents, and the words an AI model would answer about them.
 What is NOT prepared: amounts, dates, stages, checks and messages. server.py runs each case through
@@ -24,10 +24,10 @@ NO_WAIVER = "No waiver of recovery applies to this policy"
 class Step:
     """One thing a person, the other side or the bank did, `days_ago` days before today."""
     days_ago: int
-    action: str                 # approve | reply | payment
+    action: str                 # approve | reply | offer | payment
     text: str                   # reason of the approval, text of the reply, or bank reference
     decision_type: str = ""     # for approve
-    amount_minor: int = 0       # for payment
+    amount_minor: int = 0       # for payment and offer
 
 
 @dataclass
@@ -125,7 +125,8 @@ def all_cases(today: date) -> list[Sample]:
             "Thank you for your reply. An attendant who saw the accident states that your insured did not stop at the exit line (D-314, page 1), and the police report says that your insured did not give way (D-313, page 1). "
             "The speed of our customer was already counted when the share of {{fault_pct}} was set.\n\nWe still ask you to pay {{amount}}.",
             [Step(70, "approve", "Both the police and a witness support this.", "fault_split"), Step(66, "approve", "Letter checked.", "demand_issue"),
-             Step(2, "reply", "We have read your letter about our insured K. Verma.\nYour customer was driving too fast.\nOur insured says he stopped at the exit line before he drove out.")],
+             Step(2, "offer", "We have read your letter about our insured K. Verma.\nYour customer was driving too fast.\nOur insured says he stopped at the exit line before he drove out.\n"
+                            f"To end this matter we offer {format_inr(18000000)}.", amount_minor=18000000)],
             ("decision", "reply_issue"),
             ("their share of the fault, because they say our customer was driving too fast", "that their insured did not stop at the exit line")),
 
@@ -278,6 +279,81 @@ def all_cases(today: date) -> list[Sample]:
             "Thank you for your reply. The police found that the car was parked correctly (D-93, page 1). We still ask you to pay {{amount}}.",
             [Step(168, "approve", "Parked car, clear police finding.", "fault_split"), Step(163, "approve", "Letter checked.", "demand_issue"),
              Step(136, "payment", "NEFT-DEMO-1187", amount_minor=6500000)], ("stage", "closed")),
+
+        # The last four show the special situations in cautions.py: one insurer on both sides, an injury, no proof, and papers that do not match.
+        Sample("C-1061", 95, 4, (16400000, 600000, 0), 65, 900000, ("Isha Kapoor", "Dev Malhotra", "Sunbird General Insurance"),
+            [("claim_notes", ["Claim notes CL-1061 (demo).\nOur customer Isha Kapoor was driving straight on Market Road.\nA car reversed out of a shop and hit her front left side.\n"
+                              "The other driver, Dev Malhotra, is also insured with us."]),
+             ("policy", ["Motor policy wording (demo).\nInsurer: Sunbird General Insurance\nClause 9 Subrogation: after paying a claim, the insurer may take over the policyholder's "
+                         "rights to recover the loss from any responsible party.\nNo waiver of recovery applies to this policy."]),
+             ("police_report", [f"Police report (demo).\nPlace: Market Road. Date: {ago(95)}.\nVehicle 1: driven by Isha Kapoor. Vehicle 2: driven by Dev Malhotra.\nVehicle 2 reversed onto the road without looking."]),
+             ("photo", ["Photo log (demo).\nPhoto 1: front left door and wing of the car pushed in.\nPhoto 2: the other car standing across the lane."]),
+             bill("front left door, wing and paint", 16400000, 600000)],
+            _answers("Dev Malhotra", "The police report says the other car reversed onto the road without looking, so the other driver caused the loss.",
+                     [_fact("D-613", 1, "Vehicle 2 reversed onto the road without looking")],
+                     "Clause 9 Subrogation", right("D-612"), 100,
+                     [_fact("D-613", 1, "Vehicle 2 reversed onto the road without looking"), _fact("D-614", 1, "Photo 2: the other car standing across the lane")], [],
+                     "The proof is strong, but both drivers are our own customers.",
+                     [_fact("D-611", 1, "The other driver, Dev Malhotra, is also insured with us")]),
+            "Your insured reversed onto Market Road without looking and hit our customer's car (D-613, page 1). Your insured was responsible for {{fault_pct}} of the loss.\n\n"
+            "We have paid our customer for the damage. We ask you to pay {{amount}}.",
+            "Thank you for your reply. The police found that your insured reversed onto the road without looking (D-613, page 1). We still ask you to pay {{amount}}.",
+            [], ("decision", "eligibility_unclear")),
+
+        Sample("C-1062", 60, 3, (26800000, 1200000, 3000000), 70, 1200000, ("Manoj Pillai", "Greenline Movers", "Example Fleet Insurance"),
+            [("claim_notes", ["Claim notes CL-1062 (demo).\nOur customer Manoj Pillai was driving on the river bridge.\nA lorry changed lane and pushed his car against the railing.\n"
+                              "His left arm was injured. The hospital bill is not part of this claim."]),
+             policy,
+             ("police_report", [f"Police report (demo).\nPlace: river bridge. Date: {ago(60)}.\nVehicle 1: driven by Manoj Pillai. Vehicle 2: lorry of Greenline Movers.",
+                                "Officer's findings:\nThe lorry changed lane without a signal.\nThe driver of Vehicle 1 was taken to hospital with a broken arm."]),
+             ("witness_statement", ["Statement of a cyclist (demo).\nThe lorry moved left without a signal.\nThe car had no room to go anywhere."]),
+             bill("left doors, front wing, wheel and steering", 26800000, 1200000, 3000000)],
+            _answers("Greenline Movers", "The police report says the lorry changed lane without a signal, so another party caused the loss.",
+                     [_fact("D-623", 2, "The lorry changed lane without a signal"), _fact("D-621", 1, "A lorry changed lane and pushed his car against the railing")],
+                     "Clause 9 Subrogation", right("D-622"), 100,
+                     [_fact("D-623", 2, "The lorry changed lane without a signal"), _fact("D-624", 1, "The car had no room to go anywhere")], [],
+                     "The police finding and a witness both support us. The injury is a separate matter.",
+                     [_fact("D-624", 1, "The lorry moved left without a signal")]),
+            "Your insured's lorry changed lane on the river bridge without a signal and pushed our customer's car against the railing (D-623, page 2). A witness confirms this (D-624, page 1). "
+            "Your insured was responsible for {{fault_pct}} of the loss.\n\nThis letter is about the damage to the car only. We have paid our customer for it. We ask you to pay {{amount}}.",
+            "Thank you for your reply. The police found that the lorry changed lane without a signal (D-623, page 2). We still ask you to pay {{amount}} for the damage to the car.",
+            [], ("decision", "fault_split")),
+
+        Sample("C-1063", 45, 2, (7400000, 400000, 0), 40, 700000, ("Ritu Saxena", "Aman Gill", "Demo Mutual Insurance"),
+            [("claim_notes", ["Claim notes CL-1063 (demo).\nOur customer Ritu Saxena and Aman Gill met in a narrow lane behind the old mill.\nBoth cars were scraped along the side.\nNobody else was there."]),
+             policy,
+             ("policyholder_statement", ["Statement of our customer Ritu Saxena (demo).\nI had stopped to let him pass.\nHe drove on and scraped my car."]),
+             ("other_driver_statement", ["Statement of Aman Gill (demo).\nI had stopped, not her.\nShe was in a hurry and scraped my car."]),
+             bill("both right doors and paint", 7400000, 400000)],
+            _answers("Aman Gill", "Our customer says the other driver drove on and scraped her car. The other driver says the opposite.",
+                     [_fact("D-633", 1, "He drove on and scraped my car"), _fact("D-634", 1, "She was in a hurry and scraped my car")],
+                     "Clause 9 Subrogation", right("D-632"), 50,
+                     [_fact("D-633", 1, "I had stopped to let him pass"), _fact("D-634", 1, "I had stopped, not her")],
+                     ["Our customer says she had stopped. The other driver says he had stopped."],
+                     "It is one word against the other, so the other side can easily refuse.",
+                     [_fact("D-631", 1, "Nobody else was there")]),
+            "Your insured and our customer met in a narrow lane, and both cars were scraped. Our customer states that she had stopped to let your insured pass (D-633, page 1). "
+            "We propose that your insured carries {{fault_pct}} of the loss.\n\nWe have paid our customer for the damage. We ask you to pay {{amount}}.",
+            "Thank you for your reply. Our customer states that she had stopped (D-633, page 1). Nobody else saw the accident, so we only ask for a share of {{fault_pct}}. We still ask you to pay {{amount}}.",
+            [], ("decision", "fault_split")),
+
+        Sample("C-1064", 130, 3, (13900000, 600000, 0), 60, 800000, ("Farhan Ali", "Coral Travels", "Sample Transport Insurance"),
+            [("claim_notes", ["Claim notes CL-1064 (demo).\nOur customer Farhan Ali was parked outside the station.\nA minibus of Coral Travels hit the front of his car."]),
+             policy,
+             ("police_report", [f"Police report (demo).\nPlace: railway station. Date: {ago(130)}.\nVehicle 1: car DM-00-AB-1064, parked. Vehicle 2: minibus DM-00-CT-2201.\nThe minibus turned too early and hit the parked car."]),
+             ("photo", ["Photo log (demo).\nPhoto 1: front bumper and left headlight of the parked car broken.\nPhoto 2: cab standing against the car."]),
+             ("repair_bill", [f"Repair bill (demo).\nVehicle: DM-00-AB-1046.\nWork done: front bumper, grille and both headlights.\nTotal: {format_inr(14500000)}.\n"
+                              f"Paid by the insurer: {format_inr(13900000)}. Paid by the customer: {format_inr(600000)}."])],
+            _answers("Coral Travels", "The police report says the minibus turned too early and hit the parked car, so another party caused the loss.",
+                     [_fact("D-643", 1, "The minibus turned too early and hit the parked car"), _fact("D-641", 1, "A minibus of Coral Travels hit the front of his car")],
+                     "Clause 9 Subrogation", right("D-642"), 100,
+                     [_fact("D-643", 1, "The minibus turned too early and hit the parked car")], [],
+                     "The police finding supports us, but the repair bill names another vehicle.",
+                     [_fact("D-645", 1, "Vehicle: DM-00-AB-1046")]),
+            "Our customer's car was parked outside the railway station. The police found that your insured's minibus turned too early and hit it (D-643, page 1). "
+            "Your insured was responsible for {{fault_pct}} of the loss.\n\nWe have paid our customer for the damage. We ask you to pay {{amount}}.",
+            "Thank you for your reply. The police found that your insured's minibus hit the parked car (D-643, page 1). We still ask you to pay {{amount}}.",
+            [], ("decision", "fault_split")),
     ]
 
 
@@ -290,7 +366,7 @@ def answer(sample: Sample, prompt_id: str, user: str) -> dict[str, Any]:
     facts = re.findall(r'"id": "(F-\d+)",\s*"document_id": "([^"]+)",\s*"page": (\d+)', user)
     letter = {"letter_body": f"Dear Sir or Madam,\n\n{body}\n\nYours faithfully,\nRecovery team", "disputed_points": [],
               "fact_ids": [fact for fact, document, page in facts if f"({document}, page {page})" in body]}
-    prepared_reply = next((s.text for s in sample.steps if s.action == "reply"), None)
+    prepared_reply = next((s.text for s in sample.steps if s.action in ("reply", "offer")), None)
     if task.startswith("reply") and prepared_reply and prepared_reply in user:
         document = re.search(r'## Reply from the other side\s+<document id="([^"]+)"', user)[1]
         letter["disputed_points"] = [{"point": p, "document_id": document, "page": 1} for p in sample.disputed]
@@ -312,7 +388,7 @@ def backdate(sample: Sample, store: Any, extra: Any) -> None:
 
     for event in (e for e in store.events if e["case_id"] == sample.id):
         action, details = event["action"], event["details"]
-        outside = action in ("claim_imported", "decision_recorded", "payment_received") or event["actor"] == "other_side"
+        outside = action in ("claim_imported", "decision_recorded", "payment_received") or (event["actor"] == "other_side" and action != "offer_received")
         clock = next(moments) if outside else clock + timedelta(seconds=20)
         now = event["created_at"] = clock.isoformat()
 
@@ -333,6 +409,8 @@ def backdate(sample: Sample, store: Any, extra: Any) -> None:
             next(m for m in extra.systems.mailbox.received if m["unique_key"] == details["unique_key"])["received_at"] = now
             if details["action_type"] == "send_demand":
                 case["demands"][-1]["sent_at"] = now
+        elif action == "offer_received":
+            case["offers"][-1]["created_at"] = now
         elif action == "payment_received":
             next(p for p in case["payments"] if p["id"] == details["payment_id"])["created_at"] = now
         elif action == "stage_changed" and details["stage"] in ("closed", "stopped"):

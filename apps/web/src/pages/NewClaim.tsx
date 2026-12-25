@@ -1,20 +1,26 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { api } from '../api/client';
-import type { Case } from '../api/types';
+import type { Case, ClaimDetails } from '../api/types';
 import { DocumentUpload } from '../components/DocumentUpload';
 import { toMinor } from '../format';
 
 const EMPTY = { id: '', loss_date: '', paid: '', deductible: '', salvage: '' };
 type Field = keyof typeof EMPTY;
-const LABELS: Record<Field, string> = { id: 'Claim ID', loss_date: 'Date of loss', paid: 'Amount we paid (₹)', deductible: 'Deductible, paid by the customer (₹)', salvage: 'Salvage, from selling the damaged item (₹)' };
+const LABELS: Record<Field, string> = { id: 'Claim ID', loss_date: 'Date of loss', paid: 'Amount we paid (₹)', deductible: 'Deductible, paid by the customer (₹)', salvage: 'Salvage from damaged parts (₹)' };
 const SAMPLE = { id: 'CL-2001', loss_date: '2026-11-02', paid: '85000', deductible: '5000', salvage: '0' };
+const NO_DETAILS: ClaimDetails = { third_party_name: '', third_party_insurer: '', same_company: false, injury: 'not_known' };
+const STEPS = [['Enter the claim', 'What we paid and when it happened.'], ['Add the documents', 'All of them at once, if you can.'], ['The agents start', 'About 20 seconds after the last document.']];
+
+const Path = ({ at }: { at: number }) => <ol className="path" aria-label="Steps">{STEPS.map(([name, text], i) =>
+  <li key={name} className={i < at ? 'done' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}><span aria-hidden="true">{i + 1}</span><div><b>{name}</b>{text}</div></li>)}</ol>;
 
 export function NewClaim() {
   const [v, setV] = useState(EMPTY);
+  const [other, setOther] = useState(NO_DETAILS);
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [created, setCreated] = useState<Case | null>(null);
+  const [created, setCreated] = useState<{ c: Case; note: string | null } | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -30,24 +36,33 @@ export function NewClaim() {
     setBusy(true);
     setFailure(null);
     try {
-      setCreated(await api.importClaim({ id: v.id.trim(), loss_type: 'motor_damage', loss_date: v.loss_date, jurisdiction: 'DEMO', paid_minor: paid!, deductible_minor: deductible!, salvage_minor: salvage!, currency: 'INR' }));
+      const c = await api.importClaim({ id: v.id.trim(), loss_type: 'motor_damage', loss_date: v.loss_date, jurisdiction: 'DEMO', paid_minor: paid!, deductible_minor: deductible!, salvage_minor: salvage!, currency: 'INR' });
+      // The case exists now. If the details cannot be saved, say so instead of showing a failed claim.
+      const typed = JSON.stringify(other) !== JSON.stringify(NO_DETAILS);
+      const saved = typed ? await api.addDetails(c.id, other).catch(() => null) : {};
+      setCreated({ c, note: saved ? null : 'The details about the other side could not be saved. Write them in the claim notes instead.' });
     } catch (err) { setFailure((err as Error).message); }
     setBusy(false);
   }
 
-  if (created) return <><h1>Case {created.id} was created</h1><p className="muted">Add the claim notes, the policy and any proof, such as the police report. Add them all now: the agents start reading shortly after the last one.</p>
-    <DocumentUpload caseId={created.id} /><a className="btn main" style={{ textDecoration: 'none', display: 'inline-block', marginTop: 12 }} href={`#/cases/${created.id}`}>Open the case</a></>;
+  if (created) return <><h1>Case {created.c.id} was created</h1><p className="muted">Add the claim notes, the policy and any proof, such as the police report.</p>
+    <div className="with-path"><div>{created.note && <p className="notice">{created.note}</p>}<DocumentUpload caseId={created.c.id} /><a className="btn main" href={`#/cases/${created.c.id}`}>Open the case</a></div><Path at={1} /></div></>;
 
-  return <><a className="link" href="#/">Back to queue</a><h1 style={{ marginTop: 10 }}>New claim</h1><p className="muted">Load a claim we have already paid. Use invented data only.</p>
-    <form className="panel" onSubmit={submit} noValidate>
-      <div className="form">
-        {(Object.keys(LABELS) as Field[]).map((f) => <div key={f}><label htmlFor={f}>{LABELS[f]}</label>
-          <input id={f} className="field" type={f === 'loss_date' ? 'date' : 'text'} inputMode={f === 'id' || f === 'loss_date' ? undefined : 'decimal'} value={v[f]} aria-invalid={!!errors[f]} aria-describedby={errors[f] ? `${f}-error` : undefined} onChange={(e) => setV({ ...v, [f]: e.target.value })} />
-          {errors[f] && <p className="field-error" id={`${f}-error`}>{errors[f]}</p>}</div>)}
-        <div><label>Type and jurisdiction</label><p style={{ margin: 0, padding: '11px 0' }}>Motor damage, DEMO</p></div>
-      </div>
+  const field = (f: Field): ReactNode => <div key={f}><label htmlFor={f}>{LABELS[f]}</label>
+    <input id={f} className="field" type={f === 'loss_date' ? 'date' : 'text'} inputMode={f === 'id' || f === 'loss_date' ? undefined : 'decimal'} value={v[f]} aria-invalid={!!errors[f]} aria-describedby={errors[f] ? `${f}-error` : undefined} onChange={(e) => setV({ ...v, [f]: e.target.value })} />
+    {errors[f] && <p className="field-error" id={`${f}-error`}>{errors[f]}</p>}</div>;
+
+  return <><a className="link" href="#/">Back to queue</a><h1 style={{ marginTop: 10 }}>New claim</h1><p className="muted">Load a motor damage claim we have already paid. Use invented data only.</p>
+    <div className="with-path"><form className="panel" onSubmit={submit} noValidate>
+      <fieldset><legend>The claim</legend><div className="form">{field('id')}{field('loss_date')}</div></fieldset>
+      <fieldset><legend>The money</legend><div className="form three">{field('paid')}{field('deductible')}{field('salvage')}</div></fieldset>
+      <fieldset><legend>The other side <span>if you know it</span></legend><div className="form">
+        <div><label htmlFor="other">Name</label><input id="other" className="field" value={other.third_party_name} onChange={(e) => setOther({ ...other, third_party_name: e.target.value })} /></div>
+        <div><label htmlFor="insurer">Their insurer</label><input id="insurer" className="field" value={other.third_party_insurer} onChange={(e) => setOther({ ...other, third_party_insurer: e.target.value })} /></div>
+        <label className="check"><input type="checkbox" checked={other.same_company} onChange={(e) => setOther({ ...other, same_company: e.target.checked })} />They are insured with our company too</label>
+        <div className="choice" role="radiogroup" aria-label="Was anyone hurt?"><b>Was anyone hurt?</b>{([['no', 'No'], ['yes', 'Yes'], ['not_known', 'Not known']] as const).map(([k, name]) =>
+          <label key={k}><input type="radio" name="injury" checked={other.injury === k} onChange={() => setOther({ ...other, injury: k })} />{name}</label>)}</div></div></fieldset>
       {failure && <div className="error" role="alert">{failure}</div>}
-      <div className="btns" style={{ marginTop: 18 }}><button className="btn main" disabled={busy}>Create case</button><button type="button" className="btn" onClick={() => { setV(SAMPLE); setErrors({}); }}>Fill with sample data</button></div>
-      <p className="muted small" style={{ margin: '16px 0 0' }}>The other side's details cannot be sent yet, because the team has not agreed those fields (Q-O1).</p>
-    </form></>;
+      <div className="btns"><button className="btn main" disabled={busy}>Create case</button><button type="button" className="btn" onClick={() => { setV(SAMPLE); setErrors({}); }}>Fill with sample data</button></div>
+    </form><Path at={0} /></div></>;
 }

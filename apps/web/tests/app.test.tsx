@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { App } from '../src/App';
 import { api } from '../src/api/client';
 import { resetMock } from '../src/api/mock';
+import { guessType } from '../src/components/DocumentUpload';
 import { inr, toMinor } from '../src/format';
 
 beforeEach(() => { resetMock(); sessionStorage.clear(); window.location.hash = ''; });
@@ -11,8 +12,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function signIn(who: string) {
   render(<App />);
-  await userEvent.selectOptions(screen.getByLabelText('Mock user'), who);
-  await userEvent.click(screen.getByRole('button', { name: 'Sign in' }));
+  await userEvent.click(screen.getByRole('button', { name: `Sign in as ${who}` }));
 }
 const openCase = async (id: string) => userEvent.click(await screen.findByRole('link', { name: id }));
 
@@ -30,7 +30,7 @@ test('specialist confirms the fault split, then approves the demand letter', asy
   expect(screen.getByText('The evidence disagrees')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Approve 70%' }));
   const send = await screen.findByRole('button', { name: 'Approve letter' });
-  expect(screen.getByText('₹1,26,000', { selector: 'dd' })).toBeTruthy();
+  expect(screen.getAllByText('₹1,26,000', { selector: 'dd' })).toHaveLength(2); // The top of the case and the letter.
   await userEvent.click(send);
   await userEvent.click(await screen.findByRole('tab', { name: 'Money' }));
   expect((await screen.findAllByText('₹67,600')).length).toBeGreaterThan(0);
@@ -71,12 +71,57 @@ test('new claim: checks the form, creates the case and adds a document', async (
   await userEvent.click(screen.getByRole('button', { name: 'Fill with sample data' }));
   await userEvent.click(screen.getByRole('button', { name: 'Create case' }));
   await screen.findByText(/was created/);
-  await userEvent.upload(screen.getByLabelText(/^File/), new File(['notes'], 'notes.txt', { type: 'text/plain' }));
-  await userEvent.type(screen.getByLabelText('What is it?'), 'claim notes');
-  await userEvent.click(screen.getByRole('button', { name: 'Add document' }));
-  await screen.findByText(/notes.txt was added/);
+  const add = vi.spyOn(api, 'addDocument');
+  await userEvent.upload(screen.getByLabelText('Files'), [new File(['notes'], 'notes.txt', { type: 'text/plain' }), new File(['x'], 'D-7_police_report.txt', { type: 'text/plain' }), new File(['?'], 'scan 4.txt', { type: 'text/plain' })]);
+  await userEvent.click(screen.getByRole('button', { name: 'Add 3 documents' }));
+  expect((await screen.findByRole('alert')).textContent).toBe('Say what this file is first.');
+  expect(add).not.toHaveBeenCalled(); // Nothing is sent until every file has a type.
+  await userEvent.type(screen.getByLabelText('What is scan 4.txt?'), 'Witness statement');
+  await userEvent.click(screen.getByRole('button', { name: 'Add 3 documents' }));
+  await screen.findByText(/scan 4.txt was added/);
+  expect(add.mock.calls.map((x) => x[2])).toEqual(['claim_notes', 'police_report', 'witness_statement']);
   await userEvent.click(screen.getByRole('link', { name: 'Open the case' }));
   await screen.findByText('No suggestions yet');
+});
+
+test('new claim: the menu opens an empty form again after a case was created', async () => {
+  await signIn('Asha Menon, specialist');
+  const menu = await screen.findByRole('button', { name: 'New claim' });
+  await userEvent.click(menu);
+  await userEvent.click(screen.getByRole('button', { name: 'Fill with sample data' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Create case' }));
+  await screen.findByText(/was created/);
+  await userEvent.click(menu);
+  expect((screen.getByLabelText('Claim ID') as HTMLInputElement).value).toBe('');
+});
+
+test('new claim: details about the other side are sent, and a failure does not hide the new case', async () => {
+  const details = vi.spyOn(api, 'addDetails').mockRejectedValue(new Error('no'));
+  await signIn('Asha Menon, specialist');
+  await userEvent.click(await screen.findByRole('button', { name: 'New claim' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Fill with sample data' }));
+  await userEvent.click(screen.getByLabelText('They are insured with our company too'));
+  await userEvent.click(screen.getByLabelText('Yes'));
+  await userEvent.click(screen.getByRole('button', { name: 'Create case' }));
+  await screen.findByText(/was created/);
+  expect(details.mock.calls[0][1]).toEqual({ third_party_name: '', third_party_insurer: '', same_company: true, injury: 'yes' });
+  expect(screen.getByText(/could not be saved/)).toBeTruthy();
+});
+
+test('the type of a file is guessed from its name', () => {
+  expect(['D-9_third_party_policy.txt', 'D-2_customer_policy.txt', 'claim file.txt', 'D-8_repair_invoice.pdf', 'IMG_2031.jpg', 'other driver statement.pdf', 'witness-1.pdf', 'scan.pdf'].map(guessType))
+    .toEqual(['third party policy', 'policy', 'claim notes', 'repair bill', 'photo', 'other driver statement', 'witness statement', '']);
+});
+
+test('queue: search and filters', async () => {
+  await signIn('Asha Menon, specialist');
+  await userEvent.type(await screen.findByLabelText('Search the cases'), 'northline');
+  expect(screen.getAllByRole('row')).toHaveLength(2); // The heading and one case.
+  await userEvent.type(screen.getByLabelText('Search the cases'), 'xyz');
+  expect(screen.getByText('No case matches “northlinexyz”.')).toBeTruthy();
+  await userEvent.clear(screen.getByLabelText('Search the cases'));
+  await userEvent.click(screen.getByRole('button', { name: 'Finished' }));
+  expect(screen.queryByRole('link', { name: 'C-1042' })).toBeNull();
 });
 
 test('admin sees the four admin pages, each marked as sample data', async () => {

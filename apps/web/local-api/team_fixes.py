@@ -18,11 +18,16 @@ Role C, agents/liability/agent.py:
 Role C, agents/detection/agent.py:
   6. The answer example has `"recovery_flag": true`. When our own customer ran a red light, the
      agent still flagged a recovery 8 of 8 times. With the wording below, 30 of 30 were right.
+
+Role C, the detection, eligibility and liability agents:
+  7. The model lists harmless remarks as conflicts, and the Check agent then turns "eligible" into
+     "unclear". With the wording below, 7 of 7 were right, and real contradictions were still found.
 """
 
 import re
 
 from agents.detection import agent as detection
+from agents.eligibility import agent as eligibility
 from agents.liability import agent as liability
 from agents.runtime import output_check
 from worker import stages
@@ -60,6 +65,10 @@ def rupee_amounts_in(text):
     return amounts
 
 
+CONFLICTS = ["only where two documents say different things about the same fact: give both versions with their documents. "
+             "Leave the list empty if there are none. A missing paper, a remark or something that agrees does not belong here"]
+
+
 def apply():
     liability.ANSWER_FORMAT["third_party_fault_pct"] = (
         "whole number from 0 to 100: the share of fault of the third party, not of our policyholder")
@@ -71,5 +80,8 @@ def apply():
         **{k: old[k] for k in ("third_party_name", "evidence", "conflicts")},
     }
     detection.PROMPT_VERSION = "detection-1-local-fix"
+    for agent in (detection, eligibility, liability):
+        agent.ANSWER_FORMAT["conflicts"] = CONFLICTS
+    eligibility.PROMPT_VERSION = "eligibility-1-local-fix"
     output_check.rupee_amounts_in = rupee_amounts_in
     stages.after_agent, stages.after_decision = after_agent, after_decision

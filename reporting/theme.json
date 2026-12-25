@@ -1,0 +1,15 @@
+{
+  "name": "RecoverAI",
+  "dataColors": ["#00806B", "#D9692B", "#13211D", "#7FCBB4", "#E8A24A", "#5A6964"],
+  "background": "#FFFFFF",
+  "foreground": "#13211D",
+  "tableAccent": "#00806B",
+  "good": "#00806B",
+  "neutral": "#E8A24A",
+  "bad": "#A02822",
+  "textClasses": {
+    "title": { "fontFace": "Segoe UI Semibold", "fontSize": 13, "color": "#13211D" },
+    "label": { "fontFace": "Segoe UI", "fontSize": 10, "color": "#5A6964" },
+    "callout": { "fontFace": "Segoe UI Semibold", "fontSize": 30, "color": "#13211D" }
+  }
+}

@@ -5,3 +5,6 @@ dist/
 local-api/.venv/
 __pycache__/
 .pytest_cache/
+local-api/data/
+local-api/data-old-*/
+local-api/data-login/

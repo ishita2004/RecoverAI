@@ -1,0 +1,16 @@
+// Create a table "Measures" (Home > Enter data > Load), then add these one by one (Modeling > New measure).
+// The first line of each is the measure. The format is in the comment.
+
+Recovered = SUM ( cases[recovered] )                                                          // ₹ #,##0
+Open Cases = CALCULATE ( COUNTROWS ( cases ), cases[is_open] = 1 ) + 0                         // 0
+Still Recoverable = CALCULATE ( SUM ( cases[recoverable] ), cases[is_open] = 1 )               // ₹ #,##0
+Expected Net = CALCULATE ( SUM ( cases[expected_net] ), cases[is_open] = 1 )                   // ₹ #,##0
+Average Days To Finish = AVERAGEX ( FILTER ( cases, cases[step] = "Closed" ), DATEDIFF ( cases[opened_on], cases[finished_on], DAY ) )   // 0
+Time Limit In 90 Days = CALCULATE ( COUNTROWS ( cases ), cases[is_open] = 1, cases[days_left] >= 0, cases[days_left] <= 90 ) + 0        // 0
+Time Limit Missed = CALCULATE ( COUNTROWS ( cases ), cases[is_open] = 1, cases[days_left] < 0, NOT ISBLANK ( cases[days_left] ) ) + 0   // 0
+Time Limit Not Known = CALCULATE ( COUNTROWS ( cases ), cases[is_open] = 1, ISBLANK ( cases[time_limit] ) ) + 0                         // 0
+Money Received = CALCULATE ( SUM ( payments[amount] ), payments[is_counted] = 1 )              // ₹ #,##0
+Decisions Waiting = CALCULATE ( COUNTROWS ( decisions ), decisions[status] = "pending" ) + 0   // 0
+Average Hours Waited = AVERAGE ( decisions[hours_waited] )                                     // 0.0
+Changed Or Rejected = DIVIDE ( CALCULATE ( COUNTROWS ( decisions ), decisions[status] IN { "changed", "rejected" } ), CALCULATE ( COUNTROWS ( decisions ), decisions[status] <> "pending" ) )   // 0%
+Agent Runs Blocked = DIVIDE ( CALCULATE ( COUNTROWS ( agent_runs ), agent_runs[status] = "blocked" ), COUNTROWS ( agent_runs ) )        // 0%

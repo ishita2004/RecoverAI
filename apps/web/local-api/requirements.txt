@@ -1,6 +1,8 @@
 -r ../../worker/requirements.txt
 -r ../../connectors/requirements.txt
 python-multipart>=0.0.9
+# the case report
+fpdf2>=2.8
 # only for test_server.py
 pytest
 jsonschema

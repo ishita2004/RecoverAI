@@ -16,7 +16,8 @@ from test_server import as_user, check, decide, get, pending, reject, wait_stage
 TARGETS = {  # case -> stage, decision that waits
     "C-1038": ("demand", "demand_issue"), "C-1031": ("negotiate", "reply_issue"), "C-1019": ("payment", "payment_mismatch"),
     "C-1047": ("check", "eligibility_unclear"), "C-1026": ("value", "write_off"), "C-1055": ("prove", "fault_split"),
-    "C-1050": ("negotiate", None), "C-1022": ("stopped", None), "C-1015": ("closed", None), "C-1009": ("closed", None)}
+    "C-1050": ("negotiate", None), "C-1022": ("stopped", None), "C-1015": ("closed", None), "C-1009": ("closed", None),
+    "C-1061": ("check", "eligibility_unclear"), "C-1062": ("prove", "fault_split"), "C-1063": ("prove", "fault_split"), "C-1064": ("prove", "fault_split")}
 
 
 @pytest.fixture(scope="module")
@@ -102,7 +103,7 @@ def test_dashboard_numbers_add_up(client):
     is_open = [c for c in cases if c["stage"] not in ("closed", "stopped")]
     assert set(m) == {"as_of", "recovered_minor", "open_recoverable_minor", "open_cases", "missed_cases", "average_days_to_close",
                       "recovered_by_month", "open_by_stage", "deadlines", "waiting"}
-    assert m["open_cases"] == len(is_open) == 8 == sum(s["count"] for s in m["open_by_stage"])
+    assert m["open_cases"] == len(is_open) == 12 == sum(s["count"] for s in m["open_by_stage"])
     assert m["open_recoverable_minor"] == sum(c["recoverable_minor"] or 0 for c in is_open) == sum(s["recoverable_minor"] for s in m["open_by_stage"])
     assert m["recovered_minor"] == sum(c["recovered_minor"] for c in cases) == sum(x["amount_minor"] for x in m["recovered_by_month"]) == 18200000
     assert [s["stage"] for s in m["open_by_stage"]] == ["detect", "check", "prove", "value", "demand", "negotiate", "payment"]
@@ -112,7 +113,7 @@ def test_dashboard_numbers_add_up(client):
     assert [(d["case_id"], d["days_left"]) for d in m["deadlines"][:3]] == [("C-1047", None), ("C-1038", 28), ("C-1050", 92)]
     assert len(m["deadlines"]) == 6 and m["deadlines"][1]["limitation_date"] == (date.today() + timedelta(days=28)).isoformat()
     assert {w["decision_type"]: w["count"] for w in m["waiting"]} == {
-        "demand_issue": 1, "eligibility_unclear": 1, "fault_split": 2, "payment_mismatch": 1, "reply_issue": 1, "write_off": 1}
+        "demand_issue": 1, "eligibility_unclear": 2, "fault_split": 5, "payment_mismatch": 1, "reply_issue": 1, "write_off": 1}
 
 
 def test_money_picture_joins_up(client):

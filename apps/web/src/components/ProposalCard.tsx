@@ -5,7 +5,7 @@ import { AGENTS, DECISIONS, inr, words } from '../format';
 
 /** What a person has typed but not sent. The case page keeps it while another suggestion is shown. */
 export interface Draft { fault?: number; letter?: string; reason?: string }
-interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft }
+interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean }
 
 const DONE: Record<Decision, string> = { approve: 'approved.', change: 'your changed version was approved.', reject: 'rejected.' };
 
@@ -20,7 +20,7 @@ export function BlockedCard({ proposal: p }: { proposal: Proposal }) {
 }
 
 /** Shows one agent suggestion with its sources, and records a person's decision. The API decides who is allowed. */
-export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft }: Props) {
+export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded }: Props) {
   const out = p.output;
   const open = p.status === 'pending';
   const typed = open ? draft : {};
@@ -36,7 +36,7 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
     : out.agent === 'negotiation' && letter !== out.proposal.letter_text ? { ...out.proposal, letter_text: letter } : null;
 
   async function decide(decision: Decision) {
-    if (decision !== 'approve' && !reason.trim()) return setError('Add a reason first.');
+    if ((decision !== 'approve' || reasonNeeded) && !reason.trim()) return setError(decision === 'approve' ? 'Something on this case needs a closer look, so write a reason first.' : 'Add a reason first.');
     if (out.agent === 'negotiation' && decision !== 'reject' && !letter.trim()) return setError('The letter is empty.');
     setBusy(true);
     setError(null);
@@ -63,13 +63,13 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
     {out.agent === 'liability' && <><p>{p.status === 'changed' ? 'A person changed the split:' : 'The Prove agent suggests'} the other side was {out.proposal.third_party_fault_pct}% at fault.</p>
       <ul className="ticks">{out.proposal.checklist.map((c) => <li key={c.item}>{c.item}: <strong>{c.available ? 'we have it' : 'missing'}</strong></li>)}</ul></>}
 
-    {out.conflicts.length > 0 && <div className="conflict"><strong>The evidence disagrees</strong><ul>{out.conflicts.map((c) => <li key={c}>{c}</li>)}</ul></div>}
+    {out.conflicts.length > 0 && <div className="conflict"><strong>{out.agent === 'eligibility' ? 'Why a person must decide' : 'The evidence disagrees'}</strong><ul>{out.conflicts.map((c) => <li key={c}>{c}</li>)}</ul></div>}
 
     {out.evidence.length > 0 && <><p className="muted small" style={{ marginBottom: 6 }}>Sources. Click one to see it in the document.</p>
       <ul className="sources">{out.evidence.map((e) => <li key={e.document_id + e.page + e.fact}><button aria-pressed={source?.document_id === e.document_id && source.page === e.page && source.fact === e.fact} onClick={() => onSource(e)}>{e.fact}<small>{e.document_id}, page {e.page}</small></button></li>)}</ul></>}
 
     {out.agent === 'liability' && open && <>
-      <div className="split" aria-hidden="true"><div className="them" style={{ width: `${fault}%`, padding: fault ? undefined : 0 }}>{fault > 25 ? `Other side ${fault}%` : ''}</div><div className="us">Us</div></div>
+      <div className="split" aria-hidden="true"><div className="them" style={{ width: `${fault}%`, padding: fault ? undefined : 0 }}>{fault > 25 ? `Other side ${fault}%` : ''}</div>{fault < 100 && <div className="us">{fault <= 90 ? 'Us' : ''}</div>}</div>
       <label htmlFor="fault">Other side's share: {fault}%</label>
       <input id="fault" type="range" min={0} max={100} value={fault} onChange={(e) => setFault(Number(e.target.value))} /></>}
 
@@ -77,7 +77,7 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
 
     {open ? <>
       <label htmlFor="reason">Reason</label>
-      <textarea id="reason" rows={2} value={reason} placeholder="Needed if you change or reject" onChange={(e) => setReason(e.target.value)} />
+      <textarea id="reason" rows={2} value={reason} placeholder={reasonNeeded ? 'Needed here. Write what made you decide.' : 'Needed if you change or reject'} onChange={(e) => setReason(e.target.value)} />
       {error && <div className="error" role="alert">{error}</div>}
       <div className="btns" style={{ marginTop: 14 }}>
         <button className="btn main" disabled={busy} onClick={() => decide(changed ? 'change' : 'approve')}>{approveText}</button>
@@ -92,7 +92,7 @@ function Letter({ proposal, to, letter, setLetter, open }: { proposal: Negotiati
   return <>
     <dl className="facts" style={{ gridTemplateColumns: '1fr 1fr' }}>
       <div><dt>Amount</dt><dd>{inr(proposal.amount_minor)}</dd></div><div><dt>To</dt><dd>{to}</dd></div></dl>
-    <p className="muted small" style={{ marginTop: 10 }}>The amount comes from the fixed rules and cannot be edited. If you edit the letter, keep the same amount in the text. Attached: {proposal.attachment_ids.join(', ') || 'nothing'}.</p>
+    <p className="muted small" style={{ marginTop: 10 }}>{proposal.kind === 'settlement' ? 'The amount is the offer of the other side' : 'The amount comes from the fixed rules'} and cannot be edited. If you edit the letter, keep the same amount in the text. Attached: {proposal.attachment_ids.join(', ') || 'nothing'}.</p>
     <label htmlFor="letter">Letter</label>
     <textarea id="letter" rows={12} value={letter} readOnly={!open} onChange={(e) => setLetter(e.target.value)} />
     {edited && <><p className="notice" style={{ marginTop: 10 }}>You edited this letter. Your approval will cover the new wording. <button className="link" onClick={() => setLetter(proposal.letter_text)}>Undo my edits</button></p>

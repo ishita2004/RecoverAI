@@ -21,4 +21,8 @@ export const DECISIONS: Record<DecisionType, string> = {
   reply_issue: 'Approve the reply', settlement: 'Approve the settlement', legal_action: 'Approve legal action', payment_mismatch: 'Check the payment',
 };
 export const words = (s: string) => { const t = s.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** 2027-01-22 becomes 22 Jan 2027. Text only, so no time zone can move the day. */
+export const day = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split('-'); return `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}`; };
+export const initials = (name: string) => (name.includes(' ') ? name.split(' ').map((w) => w[0]).join('').slice(0, 2) : name.replace(/^U-/, ''));
 export const time = (iso: string) => iso.slice(0, 16).replace('T', ' ');

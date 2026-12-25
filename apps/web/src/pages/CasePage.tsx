@@ -2,16 +2,19 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
 import type { Evidence } from '../api/types';
 import { AgentView } from '../components/AgentView';
+import { Cautions } from '../components/Cautions';
 import { CaseStory } from '../components/CaseStory';
 import { DocumentUpload } from '../components/DocumentUpload';
 import { DocumentViewer } from '../components/DocumentViewer';
+import { ConfidencePanel, InsightsView } from '../components/Insights';
 import { MoneyPicture } from '../components/MoneyPicture';
 import { BlockedCard, ProposalCard, type Draft } from '../components/ProposalCard';
+import { InjuryPanel, SettlementPanel } from '../components/Settlement';
 import { Facts, Status, Table } from '../components/ui';
-import { AGENTS, inr, stepName, time, words } from '../format';
+import { AGENTS, day, inr, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
 
-const TABS = { decision: 'Evidence and decision', money: 'Money', history: 'History' };
+const TABS = { decision: 'Evidence and decision', insights: 'Insights', money: 'Money', history: 'History' };
 
 /** Loads the money picture again whenever `version` changes, which happens when the case changes. */
 function Picture({ id, version, stopped }: { id: string; version: string; stopped: boolean }) {
@@ -35,6 +38,10 @@ export function CasePage({ id }: { id: string }) {
     const t = setInterval(() => { if (!document.hidden && !loading.current) reload(); }, 1000);
     return () => clearInterval(t);
   }, [running, reload]);
+  // Asked again whenever the case or a suggestion changes. A failure here never hides the rest of the case.
+  const version = data && JSON.stringify([data.c, data.proposals.map((p) => p.id + p.status)]);
+  const { data: insights, error: noInsights, reload: again } = useLoad(useCallback(async () => (version ? api.insights(id) : null), [id, version]));
+  const { data: extras, reload: extrasAgain } = useLoad(useCallback(async () => (version ? api.extras(id) : null), [id, version]));
   const [tab, setTab] = useState<keyof typeof TABS>('decision');
   const [chosen, setChosen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Evidence | null>(null);
@@ -49,6 +56,7 @@ export function CasePage({ id }: { id: string }) {
   const names = Object.fromEntries(c.parties.map((p) => [p.id, p.insurer ? `${p.name}, ${p.insurer}` : p.name]));
   const name = c.parties.find((p) => p.role === 'third_party')?.name;
 
+  const over = c.stage === 'closed' || c.stage === 'stopped';
   const show = (p: string) => { setChosen(p); setPicked(null); setMessage(null); setTab('decision'); };
 
   // The decision buttons are gone now, so take the person to the agents to see what happens next.
@@ -59,20 +67,30 @@ export function CasePage({ id }: { id: string }) {
     agents?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   };
 
+  const changed = (text: string) => { decided(text); extrasAgain(); };
+  const hurt = extras?.injury || insights?.cautions?.some((x) => x.key === 'injury');
+
   return <>{back}
-    <h1 style={{ marginTop: 10 }}>{c.id}{name && `, ${name}`}</h1>
-    <p className="muted">Claim {c.claim_id}. Step: {stepName(c.stage)}. {c.limitation_date ? `Time limit ${c.limitation_date}.` : proposals.length || activity?.running ? 'Time limit not known, so this is urgent for legal.' : 'Time limit not checked yet.'}</p>
+    <header className={`case-top ${c.stage}`}><div><p className="id">{c.id}, claim {c.claim_id}</p><h1>{name ?? 'New case'}</h1></div>
+      <dl><div className={c.recoverable_minor === null ? undefined : 'lead'}><dt>{c.stage === 'closed' ? 'Recovered' : 'We can ask for'}</dt><dd>{c.stage === 'closed' ? inr(c.recovered_minor) : c.stage === 'stopped' && c.recoverable_minor === null ? 'Nothing' : inr(c.recoverable_minor)}</dd></div>
+        <div><dt>Step</dt><dd>{stepName(c.stage)}</dd></div>
+        <div><dt>Other side's fault</dt><dd>{c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`}</dd></div>
+        <div><dt>Time limit</dt><dd>{c.limitation_date ? day(c.limitation_date) : proposals.length || activity?.running ? 'Not known, urgent for legal' : 'Not checked yet'}</dd></div></dl></header>
     {c.stop_reason && <p className="notice">{c.stop_reason}</p>}
     {error && <div className="error" role="alert">{error}</div>}
     <AgentView c={c} proposals={proposals} activity={activity} shown={current} onShow={show} />
-    <div className="tabs" role="tablist">{(Object.keys(TABS) as (keyof typeof TABS)[]).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{TABS[t]}</button>)}</div>
+    {insights?.cautions && !over && <Cautions items={insights.cautions} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
+    {extras?.offer && <SettlementPanel key={extras.offer.id + extras.offer.status} caseId={c.id} offer={extras.offer} over={over} onChanged={changed} />}
+    {extras && hurt && <InjuryPanel key={JSON.stringify(extras.injury)} caseId={c.id} extras={extras} over={over} onChanged={changed} />}
+    {insights && <ConfidencePanel insights={insights} onWhy={() => setTab('insights')} />}
+    <div className="tabs" role="tablist">{(Object.keys(TABS) as (keyof typeof TABS)[]).filter((t) => t !== 'insights' || insights || noInsights).map((t) => <button key={t} role="tab" aria-selected={tab === t} onClick={() => setTab(t)}>{TABS[t]}</button>)}</div>
     {message && <div className="ok" role="status">{message}</div>}
 
     {/* Kept on the page while another tab is open, so text typed in the letter or reason is not lost. */}
     <div hidden={tab !== 'decision'}>
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
-        {current?.output.status === 'blocked' ? <BlockedCard proposal={current} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} />
+        {current?.output.status === 'blocked' ? <BlockedCard proposal={current} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
           : <section className="panel"><h2>No suggestions yet</h2><p className="muted">No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></section>}
       </div>
       {proposals.length > 1 && <details className="panel all"><summary>All {proposals.length} suggestions</summary><Table head={['Agent', 'Suggestion', 'State', '']}>
@@ -80,6 +98,8 @@ export function CasePage({ id }: { id: string }) {
           <td>{p === current ? 'Showing' : <button className="link" onClick={() => show(p.id)}>Show {p.id}</button>}</td></tr>)}</Table></details>}
       <DocumentUpload caseId={c.id} onAdded={reload} />
     </div>
+
+    {tab === 'insights' && (insights ? <InsightsView insights={insights} onSource={(p, s) => { show(p); setPicked(s); }} /> : <Status error={noInsights} retry={again} />)}
 
     {tab === 'money' && <>
       <Picture id={c.id} version={JSON.stringify([c, proposals.at(-1)?.id])} stopped={c.stage === 'stopped'} />

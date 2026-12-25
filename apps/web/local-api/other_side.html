@@ -7,12 +7,16 @@ button{font:inherit;font-weight:600;background:#13211d;color:#fff;border:0;borde
 <section><h2>Inbox</h2><div id="inbox">Loading</div></section>
 <section><label for="case">Case</label><input id="case" value="C-1042"></section>
 <section><h2>Send a reply</h2><label for="text">Your letter</label><textarea id="text" rows="4">We do not agree that our driver was at fault.</textarea><button id="reply">Send reply</button></section>
+<section><h2>Offer less, to end the matter</h2><label for="offer">Amount in rupees</label><input id="offer" inputmode="numeric" placeholder="For example 180000"><button id="sendoffer">Send offer</button></section>
 <section><h2>Make a payment</h2><label for="amount">Amount in rupees</label><input id="amount" inputmode="numeric" placeholder="For example 100000"><button id="pay">Pay</button></section>
 <script>
 const $=i=>document.getElementById(i);
 async function send(path,body,ok){try{const r=await fetch('/other-side/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();$('msg').textContent=r.ok?ok:j.error.message}catch{$('msg').textContent='The local API did not answer.'}}
 $('reply').onclick=()=>send('reply',{case_id:$('case').value.trim(),text:$('text').value},'Reply sent. The Ask agent is writing an answer.');
-$('pay').onclick=()=>{const a=$('amount').value.replace(/[,\s]/g,'');if(!/^[1-9]\d{0,10}$/.test(a)){$('msg').textContent='Enter whole rupees, for example 100000.';return}
+const rupees=i=>{const a=$(i).value.replace(/[,\s]/g,'');if(/^[1-9]\d{0,10}$/.test(a))return a;$('msg').textContent='Enter whole rupees, for example 100000.'};
+$('sendoffer').onclick=()=>{const a=rupees('offer');if(!a)return;
+ send('offer',{case_id:$('case').value.trim(),text:'To end this matter we offer Rs '+Number(a).toLocaleString('en-IN')+'.',amount_minor:Number(a+'00')},'Offer sent. The Ask agent is writing an answer.')};
+$('pay').onclick=()=>{const a=rupees('amount');if(!a)return;
  send('payment',{case_id:$('case').value.trim(),bank_reference:'DEMO-'+Date.now(),amount_minor:Number(a+'00')},'Payment sent. The Collect agent is checking it.')};
 let shown='';
 async function load(){try{const j=await(await fetch('/other-side/inbox')).json();const s=JSON.stringify(j);if(s===shown)return;shown=s;const box=$('inbox');box.textContent=j.items.length?'':'No letters yet. Approve the demand letter in RecoverAI first.';

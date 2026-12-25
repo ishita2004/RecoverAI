@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import re
 
 import httpx
 
@@ -43,6 +44,19 @@ class _Transport(httpx.AsyncBaseTransport):
         return httpx.Response(response.status_code, json=response.json() if response.is_success else {})
 
 
+_NOTHING = re.compile(r"(no|none|nothing|there (is|are) no)\b[^.;]*(\b(conflict|disagree|contradict|inconsisten|discrepan)\w*[^.;]*)?\.?", re.IGNORECASE)
+_TOPIC = re.compile(r"\b(conflict|disagree|contradict|inconsisten|discrepan)", re.IGNORECASE)
+_BUT = re.compile(r"\b(but|however|except|although|though|while)\b", re.IGNORECASE)
+
+
+def says_nothing(line: object) -> bool:
+    """True for a line such as "No material conflicts found". A model sometimes puts one in its list of conflicts."""
+    text = line.strip() if isinstance(line, str) else ""
+    if not _NOTHING.fullmatch(text) or _BUT.search(text):
+        return False
+    return bool(_TOPIC.search(text)) or text.lower().rstrip(".") in ("no", "none", "nothing", "none found", "nothing found")
+
+
 class ConnectedModel:
     def __init__(self) -> None:
         self.settings = ModelSettings.from_env()
@@ -51,7 +65,10 @@ class ConnectedModel:
     async def complete_json(self, prompt_id: str, system: str, user: str) -> dict:
         transport = _Transport()  # one per request, because cases can run at the same time
         try:
-            return await OpenAICompatibleClient(self.settings, transport).complete_json(prompt_id, system, user)
+            answer = await OpenAICompatibleClient(self.settings, transport).complete_json(prompt_id, system, user)
+            if isinstance(answer.get("conflicts"), list):
+                answer["conflicts"] = [c for c in answer["conflicts"] if not says_nothing(c)]
+            return answer
         except ModelError as e:
             if transport.status is None:
                 raise ModelError("The AI model could not be reached. Check MODEL_BASE_URL and your internet connection") from None

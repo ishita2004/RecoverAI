@@ -9,6 +9,7 @@ const LINES: Record<ValuationLine['key'], [label: string, meaning: string]> = {
   loss: ['Total loss', 'The full loss, before the fault is split.'],
   our_share: ['Our share of the fault', 'The other side does not have to pay this part.'],
   recovered: ['Already recovered', 'This money has already come in.'],
+  given_up: ['Given up in the settlement', 'The part we agreed not to ask for.'],
   recoverable: ['We can ask for', 'The amount we can ask the other side to pay.'],
   chance: ['Chance it does not succeed', 'Taken off because the other side may not pay.'],
   remaining_cost: ['Cost still to spend', 'What it will still cost to get the money.'],

@@ -28,7 +28,7 @@ export function Results() {
   const nothing = recovered === null && missed === null && !speed && !months.length && !stages.length && !data.deadlines && !data.waiting && num(data.open_recoverable_minor) === null && num(data.open_cases) === null;
 
   return <>
-    <div className="ch-head"><div><h1>Results</h1><p className="muted small">{usingMock ? 'Sample figures. The team has not agreed these fields yet.' : 'The team has not agreed these fields yet, so some parts may be missing.'}</p></div>
+    <div className="ch-head"><div><h1>Results</h1><p className="muted small">{usingMock ? 'Sample figures.' : 'How the recovery work is going.'}</p></div>
       {typeof data.as_of === 'string' && <p className="muted small">As of <span className="id">{data.as_of.slice(0, 10)}</span></p>}</div>
     {nothing && <p className="panel">The API did not return any figures that this page knows.</p>}
 

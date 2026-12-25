@@ -19,13 +19,15 @@ Double-click `start-local.cmd` (needs Python and Node, not Docker). It starts:
 - a **temporary** API in `local-api/`, which runs the team's real workflow, rules, agents and connectors: http://localhost:8000
 - a demo page where you play the other side (read the letter, reply, pay): http://localhost:8000/other-side
 
-Close the two windows to stop. Data is kept in memory, so a restart gives fresh sample cases.
+Close the two windows to stop. The cases are saved in `local-api/data` after every step, so the next start continues where you stopped. For fresh sample cases, for example before a demo, close both windows and double-click `fresh-start.cmd`. It only puts the old cases aside.
 
-**Sample cases:** there are eleven. Ten are set up at different steps, always use prepared answers and never call the AI model. Only C-1042 and new claims use the connected model.
+**Sample cases:** there are fifteen. Fourteen are set up at different steps, always use prepared answers and never call the AI model. Only C-1042 and new claims use the connected model. Four of them show special situations: C-1061 (both sides are our customers), C-1062 (someone was hurt), C-1063 (only two statements) and C-1064 (papers that do not match, and a photo used before). C-1031 has an open offer: take it, or keep asking.
 
-**AI model:** without one, C-1042 uses role C's prepared answers, and new claims stop with "No AI model is connected". To use a real model, put `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` in the `.env` file at the top of the repo, double-click `check-ai-model.cmd` to test them, then restart. Never commit that file.
+**AI model:** without one, or when it does not answer, C-1042 uses role C's prepared answers, and new claims stop with "No AI model is connected". To use a real model, put `MODEL_BASE_URL`, `MODEL_NAME` and `MODEL_API_KEY` in the `.env` file at the top of the repo, double-click `check-ai-model.cmd` to test them, then restart. Never commit that file.
 
 After a new claim's last document is added, the agents wait 20 seconds before they start, so they see every document. `team_fixes.py` holds small fixes to teammates' code, for the local run only.
+
+**Sign-in:** you choose an invented person, with no password. To use passwords, double-click `set-password.cmd` for each person, add `LOGIN_MODE=password` to the `.env` file, and start again. This is only for local use, until the company sign-in exists.
 
 Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local-api/` when role B's `apps/api` is ready.
 
@@ -33,7 +35,7 @@ Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local
 |---|---|
 | `src/api` | Types from `contracts/`, the API client, the mock API and its invented data |
 | `src/pages` | Login, queue, case, new claim, results, admin |
-| `src/components` | Live agent view, case story, money picture, charts, suggestion card with decision, document viewer, upload |
+| `src/components` | Live agent view, special situations, case story, money picture, charts, suggestion card with decision, document viewer, upload |
 | `tests` | `contract.test.ts` checks the mock against `contracts/`; the others click through the screens |
 
-**Proposed endpoints:** `/cases/{id}/valuation`, `/cases/{id}/activity` and the fields of `/metrics/portfolio` are not in contract 1.0 yet. They are typed at the bottom of `src/api/types.ts`. The app hides those parts when an API does not have them.
+**Proposed endpoints:** `/cases/{id}/valuation`, `/cases/{id}/activity`, `/cases/{id}/insights`, `/insights`, `/cases/{id}/report`, `/cases/{id}/details`, `/cases/{id}/extras` with offers and injury money, `/login`, `/logout`, `/reporting/{table}.csv`, `/admin/overview` and the fields of `/metrics/portfolio` are not in contract 1.0 yet. They are typed at the bottom of `src/api/types.ts`. The app hides those parts when an API does not have them.

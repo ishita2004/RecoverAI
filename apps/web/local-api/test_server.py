@@ -59,7 +59,7 @@ def wait_stage(client, stage, case="C-1042"):
     raise AssertionError(get(client, f"/cases/{case}"))
 
 
-def decide(client, p, user=1, decision="approve", changed=None, reason=""):
+def decide(client, p, user=1, decision="approve", changed=None, reason="Checked."):
     return client.post(f"/proposals/{p['id']}/decision", headers=as_user(user), json={"decision": decision, "reason": reason, "changed_output": changed})
 
 

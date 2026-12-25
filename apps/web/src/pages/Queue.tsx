@@ -1,38 +1,88 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import type { Case, Proposal } from '../api/types';
-import { Status, Table } from '../components/ui';
-import { DECISIONS, inr, stepName } from '../format';
-import { useLoad } from '../hooks';
+import type { Case, CaseScore, PortfolioMetrics, Proposal } from '../api/types';
+import { LevelTag } from '../components/Insights';
+import { Icon, type IconName } from '../components/icons';
+import { Ring, Status, Steps, Table } from '../components/ui';
+import { DECISIONS, day, inr, stepName } from '../format';
+import { go, useLoad } from '../hooks';
 
-// GET /cases does not say which cases wait for a decision, so we also ask for each open case's proposals.
-// One field on the case would replace these extra requests (see handoffs/a-phase-1.md).
-async function load(): Promise<{ c: Case; waiting?: Proposal }[]> {
-  const cases = await api.cases();
-  return Promise.all(cases.map(async (c) => ({
-    c, waiting: c.stage === 'closed' || c.stage === 'stopped' ? undefined : (await api.proposals(c.id)).find((p) => p.status === 'pending'),
-  })));
+interface Row { c: Case; name: string | null; waiting?: Proposal; score?: CaseScore; days: number | null }
+const isOver = (c: Case) => c.stage === 'closed' || c.stage === 'stopped';
+
+// GET /cases does not say which cases wait for a decision, or the other side's name, so we also ask for each case's proposals.
+// Two fields on the case would replace these extra requests (see handoffs/a-phase-1.md).
+async function load(): Promise<{ rows: Row[]; metrics: Partial<PortfolioMetrics> | null }> {
+  // The scores and the figures are an extra, so the queue still opens without them.
+  const [cases, scores, metrics] = await Promise.all([api.cases(), api.scores().catch(() => null), api.metrics().catch(() => null)]);
+  const deadlines = Array.isArray(metrics?.deadlines) ? metrics.deadlines : [];
+  const rows = await Promise.all(cases.map(async (c): Promise<Row> => {
+    const proposals = await api.proposals(c.id);
+    const found = proposals.findLast((p) => p.agent === 'detection')?.output;
+    return {
+      c, score: scores?.find((s) => s.case_id === c.id), waiting: isOver(c) ? undefined : proposals.find((p) => p.status === 'pending'),
+      name: (found?.agent === 'detection' && found.proposal.third_party_name) || null, days: deadlines.find((d) => d.case_id === c.id)?.days_left ?? null,
+    };
+  }));
+  return { rows, metrics };
 }
 
+const daysLeft = (n: number) => (n < 0 ? 'The time limit has passed' : n === 0 ? 'Today is the last day' : n === 1 ? '1 day left' : `${n} days left`);
+
+function Next({ row: { c, name, waiting, score, days } }: { row: Row }) {
+  return <section className="hero next">
+    <div className="next-what"><p className="next-top"><span className="id">{c.id}</span> Next decision</p>
+      <h2 className="big">{DECISIONS[waiting!.decision_type!]}<span>{name ?? `Claim ${c.claim_id}`}</span></h2>
+      <a className="btn main" href={`#/cases/${c.id}`}>Open case <Icon name="arrow" size={18} /></a></div>
+    <dl className="next-facts">
+      {c.recoverable_minor !== null && <div className="wide"><dt>We can ask for</dt><dd>{inr(c.recoverable_minor)}</dd></div>}
+      <div><dt>Time limit</dt><dd>{days !== null && days <= 90 ? daysLeft(days) : c.limitation_date ? day(c.limitation_date) : 'Not known, so urgent'}</dd></div>
+      {score?.level && <div><dt>Confidence</dt><dd>{score.score} of 100</dd></div>}</dl>
+  </section>;
+}
+
+const Stat = ({ icon, value, label, tone = '' }: { icon: IconName; value: string; label: string; tone?: string }) =>
+  <li className={tone}><span className="stat-icon"><Icon name={icon} /></span><span><b>{value}</b>{label}</span></li>;
+
+type Show = 'all' | 'waiting' | 'closer' | 'finished';
+
 export function Queue() {
-  const { data, error, reload } = useLoad(load, (rows) => rows.some((r) => r.c.stage !== 'closed' && r.c.stage !== 'stopped' && !r.waiting));
-  const [onlyWaiting, setOnlyWaiting] = useState(false);
+  const { data, error, reload } = useLoad(load, ({ rows }) => rows.some((r) => !isOver(r.c) && !r.waiting));
+  const [show, setShow] = useState<Show>('all');
+  const [search, setSearch] = useState('');
   if (!data) return <Status error={error} retry={reload} />;
-  const first = data.find((x) => x.waiting);
-  const rows = data.filter((x) => !onlyWaiting || x.waiting);
+  const { rows, metrics } = data;
+  const first = rows.find((x) => x.waiting);
+  const scored = rows.some((x) => x.score);
+  const groups: Record<Show, [label: string, rows: Row[]]> = {
+    all: ['All cases', rows], waiting: ['Needs a decision', rows.filter((r) => r.waiting)],
+    closer: ['Look closer', rows.filter((r) => r.score?.cautions?.length)], finished: ['Finished', rows.filter((r) => isOver(r.c))],
+  };
+  const text = search.trim().toLowerCase();
+  const shown = groups[show][1].filter((r) => !text || [r.c.id, r.c.claim_id, r.name ?? ''].some((v) => v.toLowerCase().includes(text)));
+  const nearest = metrics?.deadlines?.find((d) => typeof d.days_left === 'number')?.days_left;
 
   return <>
-    <section className="hero">{first ? <>
-      <span className="id">{first.c.id}</span>
-      <p className="big">{DECISIONS[first.waiting!.decision_type!]}<span>{first.c.limitation_date ? `Time limit ${first.c.limitation_date}.` : 'The time limit is not known, so this is urgent.'} {first.c.recoverable_minor !== null && `Recoverable ${inr(first.c.recoverable_minor)}.`}</span></p>
-      <a className="btn main" href={`#/cases/${first.c.id}`} style={{ textDecoration: 'none' }}>Open case</a></>
-      : <p className="big">Nothing is waiting for a decision.<span>New decisions will appear here.</span></p>}</section>
-    <div className="head"><div><h1>Case queue</h1><p className="muted">In the order the API returns them.</p></div><a className="btn" href="#/new-claim" style={{ textDecoration: 'none', marginBottom: 12 }}>New claim</a></div>
-    <div className="filters"><button aria-pressed={!onlyWaiting} onClick={() => setOnlyWaiting(false)}>All cases</button><button aria-pressed={onlyWaiting} onClick={() => setOnlyWaiting(true)}>Needs a decision</button></div>
-    <div className="panel" style={{ padding: '4px 8px' }}><Table head={['Case', 'Claim', 'Step', 'Waiting for', 'Time limit', '#Recoverable', '#Expected net']}>
-      {rows.map(({ c, waiting }) => <tr key={c.id}><td><a className="link id" href={`#/cases/${c.id}`}>{c.id}</a></td><td className="id">{c.claim_id}</td><td>{stepName(c.stage)}</td>
-        <td>{waiting ? <span className="tag wait">{DECISIONS[waiting.decision_type!]}</span> : <span className="muted">{c.stage === 'closed' || c.stage === 'stopped' ? 'Finished' : 'No decision yet'}</span>}</td>
-        <td>{c.limitation_date ? <span className="id">{c.limitation_date}</span> : <span className="tag bad">Not known</span>}</td>
-        <td className="num">{inr(c.recoverable_minor)}</td><td className="num">{c.expected_net_minor === null && (c.stage === 'closed' || c.stage === 'stopped') ? <span className="muted">Finished</span> : inr(c.expected_net_minor)}</td></tr>)}
-    </Table>{rows.length === 0 && <p className="muted" style={{ padding: 12 }}>No cases to show.</p>}</div></>;
+    {first ? <Next row={first} /> : <section className="hero"><p className="big">Nothing is waiting for a decision.<span>New decisions will appear here.</span></p></section>}
+    <ul className="stats">
+      <Stat icon="hand" value={String(groups.waiting[1].length)} label="Waiting for a person" tone={groups.waiting[1].length ? 'hot' : ''} />
+      {typeof nearest === 'number' && <Stat icon="clock" value={nearest < 0 ? 'Overdue' : nearest === 1 ? '1 day' : `${nearest} days`} label="To the nearest time limit" tone={nearest < 30 ? 'hot' : ''} />}
+      {typeof metrics?.open_recoverable_minor === 'number' && <Stat icon="open" value={inr(metrics.open_recoverable_minor)} label="Still open" />}
+      {typeof metrics?.recovered_minor === 'number' && <Stat icon="payment" value={inr(metrics.recovered_minor)} label="Recovered so far" tone="good" />}</ul>
+
+    <div className="head"><div><h1>Case queue</h1><p className="muted">The cases worth the most come first, finished ones last.</p></div><a className="btn" href="#/new-claim">New claim</a></div>
+    <div className="filters">{(Object.keys(groups) as Show[]).filter((g) => g !== 'closer' || groups.closer[1].length).map((g) =>
+      <button key={g} aria-pressed={show === g} aria-label={groups[g][0]} onClick={() => setShow(g)}>{groups[g][0]} <span>{groups[g][1].length}</span></button>)}
+      <label className="search"><Icon name="search" size={18} /><span className="hidden">Search the cases</span><input type="search" value={search} placeholder="Case, claim or name" onChange={(e) => setSearch(e.target.value)} /></label></div>
+    <div className="panel cases"><Table head={['Case', 'Step', 'Waiting for', ...(scored ? ['Confidence'] : []), 'Time limit', '#Recoverable', '#Expected net']}>
+      {shown.map(({ c, name, waiting, score, days }) => <tr key={c.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) go(`cases/${c.id}`); }}>
+        <td><a className="case-link" href={`#/cases/${c.id}`} aria-label={c.id}><b>{name ?? 'Other side not known yet'}</b><span className="id">{c.id}</span></a></td>
+        <td><span className="step">{stepName(c.stage)}<Steps stage={c.stage} /></span></td>
+        <td>{waiting ? <span className="tag wait">{DECISIONS[waiting.decision_type!]}</span> : <span className="muted">{isOver(c) ? 'Finished' : 'No decision yet'}</span>}
+          {!!score?.cautions?.length && !isOver(c) && <span className="closer"><Icon name="warn" size={16} />{score.cautions.join('. ')}</span>}</td>
+        {scored && <td>{score?.level ? <span className="score"><Ring score={score.score!} level={score.level} /> <LevelTag level={score.level} /></span> : <span className="muted">No score yet</span>}</td>}
+        <td>{c.limitation_date ? <>{day(c.limitation_date)}{days !== null && days <= 90 && !isOver(c) && <span className="soon">{daysLeft(days)}</span>}</> : <span className="tag bad">Not known</span>}</td>
+        <td className="num strong">{c.recoverable_minor === null ? <span className="muted">{isOver(c) ? 'Finished' : 'Not valued yet'}</span> : inr(c.recoverable_minor)}</td>
+        <td className="num">{c.expected_net_minor === null ? <span className="muted">{isOver(c) ? 'Finished' : 'Not valued yet'}</span> : inr(c.expected_net_minor)}</td></tr>)}
+    </Table>{shown.length === 0 && <p className="muted empty">{text ? `No case matches “${search.trim()}”.` : 'No cases to show.'}</p>}</div></>;
 }

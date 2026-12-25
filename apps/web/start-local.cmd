@@ -7,6 +7,8 @@ if not exist local-api\.venv\Scripts\python.exe (
   python -m venv local-api\.venv || exit /b 1
   local-api\.venv\Scripts\python.exe -m pip install -q -r local-api\requirements.txt || exit /b 1
 )
+rem An older setup may miss a package that was added later.
+local-api\.venv\Scripts\python.exe -c "import fpdf" 2>nul || local-api\.venv\Scripts\python.exe -m pip install -q -r local-api\requirements.txt || exit /b 1
 if not exist node_modules call npm install
 start "RecoverAI local API" cmd /k local-api\.venv\Scripts\python.exe local-api\server.py
 set VITE_API_URL=http://localhost:8000
