@@ -9,12 +9,16 @@ import { DocumentViewer } from '../components/DocumentViewer';
 import { ConfidencePanel, InsightsView } from '../components/Insights';
 import { MoneyPicture } from '../components/MoneyPicture';
 import { BlockedCard, ProposalCard, type Draft } from '../components/ProposalCard';
+import { CourtRoom } from '../components/Court';
+import { ReplayPanel } from '../components/Replay';
 import { InjuryPanel, SettlementPanel } from '../components/Settlement';
+import { SealedHistory } from '../components/SealedHistory';
 import { Facts, Status, Table } from '../components/ui';
+import { WhatIfPanel } from '../components/WhatIf';
 import { AGENTS, day, inr, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
 
-const TABS = { decision: 'Evidence and decision', insights: 'Insights', money: 'Money', history: 'History' };
+const TABS = { decision: 'Evidence and decision', accident: 'Accident', court: 'Courtroom', insights: 'Insights', money: 'Money', history: 'History' };
 
 /** Loads the money picture again whenever `version` changes, which happens when the case changes. */
 function Picture({ id, version, stopped }: { id: string; version: string; stopped: boolean }) {
@@ -22,7 +26,11 @@ function Picture({ id, version, stopped }: { id: string; version: string; stoppe
   return error ? <Status error={error} retry={reload} /> : data && <MoneyPicture valuation={data} stopped={stopped} />;
 }
 
-export function CasePage({ id }: { id: string }) {
+type Tab = keyof typeof TABS;
+const asTab = (name?: string): Tab => (name && Object.hasOwn(TABS, name) ? name as Tab : 'decision');
+
+/** `open` is the tab in the address, for example #/cases/C-1038/court. */
+export function CasePage({ id, open }: { id: string; open?: string }) {
   const loading = useRef(false);
   const { data, error, reload } = useLoad(useCallback(async () => {
     loading.current = true;
@@ -42,7 +50,8 @@ export function CasePage({ id }: { id: string }) {
   const version = data && JSON.stringify([data.c, data.proposals.map((p) => p.id + p.status)]);
   const { data: insights, error: noInsights, reload: again } = useLoad(useCallback(async () => (version ? api.insights(id) : null), [id, version]));
   const { data: extras, reload: extrasAgain } = useLoad(useCallback(async () => (version ? api.extras(id) : null), [id, version]));
-  const [tab, setTab] = useState<keyof typeof TABS>('decision');
+  const [tab, setTab] = useState<Tab>(asTab(open));
+  useEffect(() => { if (open) setTab(asTab(open)); }, [open]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Evidence | null>(null);
   const drafts = useRef<Record<string, Draft>>({}); // Typed text for each suggestion, kept while another one is shown.
@@ -87,7 +96,7 @@ export function CasePage({ id }: { id: string }) {
     {message && <div className="ok" role="status">{message}</div>}
 
     {/* Kept on the page while another tab is open, so text typed in the letter or reason is not lost. */}
-    <div hidden={tab !== 'decision'}>
+    <div className="tab-in" hidden={tab !== 'decision'}>
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
         {current?.output.status === 'blocked' ? <BlockedCard proposal={current} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
@@ -99,14 +108,20 @@ export function CasePage({ id }: { id: string }) {
       <DocumentUpload caseId={c.id} onAdded={reload} />
     </div>
 
+    {tab !== 'decision' && <div key={tab} className="tab-in">
+    {tab === 'accident' && <ReplayPanel caseId={c.id} papers={version} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
+    {tab === 'court' && <CourtRoom caseId={c.id} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
+
     {tab === 'insights' && (insights ? <InsightsView insights={insights} onSource={(p, s) => { show(p); setPicked(s); }} /> : <Status error={noInsights} retry={again} />)}
 
     {tab === 'money' && <>
+      <WhatIfPanel caseId={c.id} version={version} />
       <Picture id={c.id} version={JSON.stringify([c, proposals.at(-1)?.id])} stopped={c.stage === 'stopped'} />
       <div className="panel"><Facts items={[['Still recoverable', inr(c.recoverable_minor)], ...(c.stage === 'closed' ? [] : [['Expected net', inr(c.expected_net_minor)] as [string, string]]), ['Recovered so far', inr(c.recovered_minor)], ["Other side's fault", c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`]]} /></div>
       <div className="panel"><h2>Demands</h2>{c.demands.length ? <Table head={['Demand', 'Status', 'Sent (UTC)', '#Amount']}>{c.demands.map((d) => <tr key={d.id}><td className="id">{d.id}</td><td>{words(d.status)}</td><td className="id">{d.sent_at ? time(d.sent_at) : 'Not sent'}</td><td className="num">{inr(d.amount_minor)}</td></tr>)}</Table> : <p className="muted">No demand yet.</p>}</div>
       <div className="panel"><h2>Payments</h2>{c.payments.length ? <Table head={['Payment', 'Bank reference', 'Match', '#Amount']}>{c.payments.map((p) => <tr key={p.id}><td className="id">{p.id}</td><td className="id">{p.bank_reference}</td><td>{words(p.match_status)}</td><td className="num">{inr(p.amount_minor)}</td></tr>)}</Table> : <p className="muted">No payment yet.</p>}</div></>}
 
-    {tab === 'history' && <CaseStory c={c} proposals={proposals} events={events} />}
+    {tab === 'history' && <><CaseStory c={c} proposals={proposals} events={events} /><SealedHistory /></>}
+    </div>}
   </>;
 }

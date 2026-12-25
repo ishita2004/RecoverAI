@@ -38,7 +38,7 @@ nav button[aria-current=page]{background:var(--ink);color:#fff;font-weight:600}
 .login>*{padding:36px;border-radius:var(--radius);display:flex;flex-direction:column;justify-content:space-between;gap:36px}
 .login .who-list{background:var(--panel);justify-content:flex-start;gap:22px}.login .who-list h2{margin:0 0 8px}.login .who-list p{margin:0}
 .login .glow{position:relative;overflow:hidden}.login .glow>*{position:relative}
-.login .scene{position:absolute;inset:0;width:100%;height:100%}.login .glow{justify-content:flex-start}.login .glow .big{max-width:13.5em}.login .glow .steps{margin-top:auto}
+.login .scene{position:absolute;inset:0;width:100%;height:100%}.login .glow{justify-content:flex-start}.login .glow .big{max-width:13.5em}.login .glow .peek{margin-top:auto}
 .steps{list-style:none;margin:0;padding:0;display:grid;gap:2px;font-size:25px;letter-spacing:-.02em;font-weight:550}
 .steps li{color:#13211db0;display:flex;gap:4px 14px;align-items:baseline;flex-wrap:wrap}
 .steps li span{font-size:15px;letter-spacing:0;font-weight:500;opacity:0;transition:opacity .4s;background:#ffffffd9;border-radius:99px;padding:3px 13px}
@@ -188,3 +188,39 @@ fieldset{border:0;margin:0;padding:0 0 26px;min-width:0}legend{font-size:19px;fo
   .cases td{display:block;border:0;padding:0}.cases td:nth-child(2){justify-self:end}.cases td:nth-child(3){grid-column:1/-1}.cases td:last-child{display:none}.cases td:nth-child(4){grid-area:3/1}.cases td.strong{grid-area:3/2;font-size:18px;align-self:center;text-align:right}.cases td:nth-child(5){grid-area:4/1/5/-1;display:flex;gap:10px;align-items:baseline;color:var(--muted);font-size:14px}
 }
 @media(prefers-reduced-motion:reduce){.scene *,.loading i{animation:none!important}}
+
+/* Home button */
+nav .home{display:flex;align-items:center;gap:6px}
+@media(max-width:820px){.top{position:sticky;top:-56px}}
+
+/* Sign-in page: point at an agent to see what it does */
+.peek{display:grid;grid-template-columns:auto minmax(0,310px);justify-content:start;gap:0 26px;align-items:end;min-height:236px}
+.peek .steps{position:relative;z-index:1}.peek .steps li{flex-wrap:nowrap;transition:color .25s,transform .35s cubic-bezier(.2,.8,.3,1)}
+.peek .steps button{all:unset;cursor:pointer;padding:1px 6px 1px 0}.peek .steps button:focus-visible{outline:3px solid var(--ink);outline-offset:2px;border-radius:8px}
+.peek .steps span{position:absolute;left:100%;margin-left:26px;white-space:nowrap}
+.peek.open .steps li.on{transform:translateX(7px)}.peek.open .steps li.on span{opacity:0}
+.peek-card{display:grid;background:#fffffff2;border-radius:22px;padding:22px;box-shadow:0 14px 36px #13211d24;opacity:0;visibility:hidden;transform:translateX(-18px) scale(.97);transform-origin:left center;transition:opacity .3s,transform .4s cubic-bezier(.2,.8,.3,1),visibility .3s}
+.peek.open .peek-card{opacity:1;visibility:visible;transform:none}
+.peek-card>div{grid-area:1/1;opacity:0;transform:translateY(12px);transition:opacity .16s,transform .16s}.peek-card>div.on{opacity:1;transform:none;transition:opacity .3s .1s,transform .4s .1s cubic-bezier(.2,.8,.3,1)}
+.peek-card .chip{display:grid;place-items:center;width:42px;height:42px;border-radius:13px;background:var(--ink);color:#fff}
+.peek-card b{display:block;margin:12px 0 10px;font-size:18px;line-height:1.3;letter-spacing:-.01em}.peek-card p{margin:0;font-size:14.5px;line-height:1.45;color:#3c4c46}.peek-card p i{display:block;font-style:normal;font-size:13px;font-weight:600;color:var(--now)}
+@media(max-width:820px){.peek{grid-template-columns:minmax(0,1fr);justify-content:stretch;min-height:0}.peek-shell{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s}.peek.open .peek-shell{grid-template-rows:1fr}.peek-shell>.peek-card{min-height:0;overflow:hidden;padding-block:0;box-shadow:none;transform:none}.peek.open .peek-card{margin-top:16px}.peek-card>div{padding:18px 0}}
+@media(prefers-reduced-motion:reduce){.peek .steps li,.peek-card,.peek-card>div{transform:none!important}}
+
+/* Moving between pages (src/move.ts). The menu and the demo guide stay where they are, and the coloured panel turns into the next one. */
+.top{view-transition-name:top}.guide{view-transition-name:guide}
+::view-transition{pointer-events:none}
+::view-transition-old(root){animation:page-out .18s ease-in both}::view-transition-new(root){animation:page-in .46s .1s cubic-bezier(.2,.8,.2,1) both}
+::view-transition-group(top),::view-transition-group(guide){z-index:5}
+::view-transition-group(panel){animation-duration:.56s;animation-timing-function:cubic-bezier(.5,0,.1,1);overflow:clip;border-radius:26px}
+.panel-move::view-transition-group(panel){background:var(--glow)}
+::view-transition-old(panel),::view-transition-new(panel){width:100%;height:100%;object-fit:cover;object-position:0 0;mix-blend-mode:normal}
+/* The old words leave before the new ones come, so two texts never stand on top of each other. */
+::view-transition-old(panel){animation:page-gone .13s ease-in both}::view-transition-new(panel){animation:page-come .34s .15s ease-out both}
+@keyframes page-gone{to{opacity:0}}
+@keyframes page-come{from{opacity:0}}
+@keyframes page-out{to{opacity:0;transform:translateY(-14px)}}
+@keyframes page-in{from{opacity:0;transform:translateY(34px)}}
+.tab-in{animation:tab-in .38s cubic-bezier(.2,.8,.2,1)}
+@keyframes tab-in{from{opacity:0;transform:translateY(16px)}}
+@media(prefers-reduced-motion:reduce){.tab-in{animation:none}}

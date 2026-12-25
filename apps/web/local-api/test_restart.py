@@ -36,6 +36,7 @@ def test_work_goes_on_after_a_restart(start, tmp_path):
         after = {c["id"]: c for c in get(client, "/cases")["items"]}
         assert {k: v for k, v in after.items() if k != new} == {k: v for k, v in before.items() if k != new}
         assert client.get("/other-side/inbox").json() == inbox and get(client, "/cases/C-1038/events") == events
+        assert get(client, "/history/check")["ok"] and len(server.X.seals) == len(server.STORE.events)  # the seals still fit
         assert client.get(f"/documents/{document}/content", headers=as_user(1)).content == b"My own paper"
         # The person decides now what was waiting then, and the workflow goes on from there.
         assert pending(client, "fault_split")["id"] == waiting["id"] and decide(client, waiting).status_code == 201

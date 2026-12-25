@@ -61,6 +61,7 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[]): Line | null
   const rules: Partial<Line> = { who: 'rules', name: 'Fixed rules' };
   switch (e.action) {
     case 'claim_imported': return line(`Opened the case from claim ${d.claim_id ?? c.claim_id}`, 'opened', typeof d.loss_date === 'string' ? { note: `Date of loss: ${d.loss_date}` } : {});
+    case 'found_in_old_claims': return line('Found this claim among old closed ones', null, { note: 'Nobody had asked the other side to pay.' });
     case 'details_added': return line(d.other_side ? `Named the other side: ${d.other_side}` : 'Added details about the other side', null, { note: [d.same_company === 'yes' && 'Also insured with us.', d.injury === 'yes' && 'Someone was hurt.'].filter(Boolean).join(' ') || undefined });
     case 'offer_received': return line(`Offered ${money(d.amount_minor)} to end the matter`, 'reply', { figure: money(d.amount_minor) });
     case 'offer_chosen': return line(`Asked for a settlement letter for ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : undefined });

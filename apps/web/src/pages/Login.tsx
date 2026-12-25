@@ -2,18 +2,17 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { api, setToken, mockLogin, usingMock } from '../api/client';
 import { users } from '../api/mockData';
 import type { Role, User } from '../api/types';
+import { AgentPeek } from '../components/AgentPeek';
 import { Icon } from '../components/icons';
 import { Scene } from '../components/Scene';
-import { initials, STEPS, words } from '../format';
+import { initials, words } from '../format';
 
-const ABOUT = ['The clue in one line of a long report', 'Whether we have the right to recover', 'Who was at fault, with a source for every fact', 'What the case is worth pursuing', 'For the money, in a letter you approve', 'Payments, and any balance still open'];
 const DOES: Record<Role, string> = {
   specialist: 'Approves the fault split and the letters', manager: 'Follows the results', legal: 'Decides if we may recover',
   finance: 'Checks payments that do not match', compliance: 'Can read every record', admin: 'Sees people, settings and health',
 };
 
 export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
-  const [step, setStep] = useState(0);
   const [token, setText] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,11 +20,6 @@ export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
   useEffect(() => { if (!usingMock) api.loginMode().then(setMode, () => setMode('choose')); }, []);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion:reduce)').matches) return;
-    const t = setInterval(() => setStep((s) => (s + 1) % STEPS.length), 2200);
-    return () => clearInterval(t);
-  }, []);
 
   async function enter(value: string) {
     setBusy(true);
@@ -42,9 +36,9 @@ export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
   }
 
   return <main><div className="login">
-    <section className="glow"><Scene /><span className="brand">RecoverAI</span>
+    <section className="glow"><Scene /><span className="brand"><a href="#/home">RecoverAI</a></span>
       <h1 className="big">Get back what the other side owes.<span>Six agents prepare each case. You make the decisions.</span></h1>
-      <ol className="steps">{STEPS.map((n, i) => <li key={n} className={i === step ? 'on' : ''}>{n}<span>{ABOUT[i]}</span></li>)}</ol></section>
+      <AgentPeek /></section>
     <section className="who-list">
       <div><h2 className="big">Sign in</h2><p className="muted">{mode === 'password' ? 'Use your email and your password.' : mockLogin ? 'Choose who you are. These are invented people, so there is no password.' : 'Company sign-in is not agreed yet, so local testing uses a token.'}</p></div>
       {error && <div className="error" role="alert">{error}</div>}

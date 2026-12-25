@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, Approval, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, ClaimDetails, ClaimImport, DecisionRequest, Extras, Insights, Page, PortfolioMetrics, Proposal, User, Valuation } from './types';
+import type { Activity, AdminOverview, Approval, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, Court, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, Page, PortfolioMetrics, Proposal, Replay, Trick, User, Valuation, WhatIf } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
@@ -76,6 +76,16 @@ export const api = {
   chooseOffer: (c: string, offer: string, reason: string) => post<object>(`/cases/${id(c)}/offers/${id(offer)}/choose`, { reason }),
   addInjury: (c: string, paid_minor: number) => post<Extras>(`/cases/${id(c)}/injury`, { paid_minor }),
   decideInjury: (c: string, decision: 'follow_up' | 'leave_out', reason: string) => post<Extras>(`/cases/${id(c)}/injury/decision`, { decision, reason }),
+  finder: () => optional(get<FinderOverview>('/finder')),
+  finderClaims: (start: number, count: number) => get<FinderPage>(`/finder/claims?start=${start}&count=${count}`),
+  openOldClaim: (claim: string) => post<Case>(`/finder/${id(claim)}/open`, {}),
+  replay: async (c: string) => (await optional(get<{ replay: Replay | null }>(`/cases/${id(c)}/replay`)))?.replay ?? null,
+  court: async (c: string) => (await optional(get<{ court: Court | null }>(`/cases/${id(c)}/court`)))?.court ?? null,
+  holdCourt: async (c: string) => (await post<{ court: Court }>(`/cases/${id(c)}/court`, {})).court,
+  whatIf: async (c: string, chance?: number) => (await optional(get<{ what_if: WhatIf | null }>(`/cases/${id(c)}/what-if${chance === undefined ? '' : `?chance_pct=${chance}`}`)))?.what_if ?? null,
+  checkHistory: () => optional(get<HistoryCheck>('/history/check')),
+  cheatTarget: () => optional(get<CheatTarget>('/cheat')),
+  cheat: (trick: Trick, body: CheatTry) => post<CheatResult>(`/cheat/${trick}`, body),
   loginMode: async () => (await optional(get<{ mode: 'password' | 'choose' }>('/login')))?.mode ?? 'choose',
   signIn: async (email: string, password: string) => (await post<{ token: string }>('/login', { email, password })).token,
   signOut: () => send('/logout', { method: 'POST' }),

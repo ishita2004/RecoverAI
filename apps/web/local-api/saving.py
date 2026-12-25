@@ -25,7 +25,7 @@ from connectors.records import ActionRecord, Approval, Proposal
 FORMAT = 1
 # Temporal's own file is very slow without this. Safe when the app is closed or stops suddenly.
 FAST_FILE = ["--sqlite-pragma", "journal_mode=WAL", "--sqlite-pragma", "synchronous=NORMAL"]
-PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done")  # kept as they are
+PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done", "opened", "courts", "seals")  # kept as they are
 SETS = ("counted", "started")
 
 
@@ -87,7 +87,7 @@ class Files:
         s, extra = state["store"], state["extra"]
         store._cases, store._proposals, store.events, store._counter = s["cases"], s["proposals"], s["events"], s["counter"]
         for k in PLAIN:
-            setattr(x, k, extra[k])
+            setattr(x, k, extra.get(k, getattr(x, k)))  # data saved by an older version does not have the newest ones
         for k in SETS:
             setattr(x, k, set(extra[k]))
         x.samples_day = date.fromisoformat(state["samples_day"])

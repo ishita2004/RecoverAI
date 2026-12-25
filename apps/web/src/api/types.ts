@@ -117,6 +117,44 @@ export interface Extras {
   injury: { paid_minor: number; share_minor: number | null; decision: 'follow_up' | 'leave_out' | null; reason: string | null } | null;
 }
 
+/** GET /finder/claims: old closed claims, read by fixed checks. `up_to_minor` is before anybody agreed who was at fault. */
+export type FoundGroup = 'missed' | 'too_late' | 'asked' | 'own_fault' | 'nobody';
+export interface OldClaim { claim_id: string; group: FoundGroup; quote: string | null; party: string | null; loss_date: string; days_left: number | null; up_to_minor: number | null; police_report: boolean }
+export interface FinderPage { items: OldClaim[]; so_far: { read: number; missed: number; missed_minor: number; too_late: number; too_late_minor: number } }
+export interface FinderOverview { total: number; opened: Record<string, string> }
+
+/** GET /cases/{id}/replay: what the papers say, moment by moment. Null when they do not say enough for a drawing. */
+export type ReplayKind = 'rear_end' | 'side_road' | 'reversing' | 'roll_back' | 'scrape' | 'narrow' | 'front' | 'lane_change' | 'roundabout' | 'u_turn' | 'falling_load';
+export type Shape = 'car' | 'cab' | 'van' | 'minibus' | 'bus' | 'truck' | 'forklift';
+export interface ReplayScene { doer: 'ours' | 'theirs'; side: 'left' | 'right'; lamp: 'red' | 'amber' | 'green' | null; together: boolean; still: 'ours' | 'theirs' | null }
+export interface ReplayMoment { moment: 'before' | 'cause' | 'hit' | 'after'; at: number; text: string; type: string; source: Evidence }
+export interface Replay {
+  case_id: string; kind: ReplayKind; place: string | null;
+  vehicles: Record<'ours' | 'theirs', { name: string | null; word: string; shape: Shape }>;
+  /** Two versions when two papers do not agree. */
+  versions: { label: string; scene: ReplayScene; moments: ReplayMoment[] }[];
+  not_known: string[];
+}
+
+/** POST /cases/{id}/court: two lawyers and a judge. An argument is struck out when its quote is not in the papers. */
+export interface CourtTurn { side: 'us' | 'them'; part: 'opening' | 'attack' | 'answer'; say: string; source: Evidence; struck: string | null }
+export interface Court { turns: CourtTurn[]; judge: { stronger: 'us' | 'them' | 'even'; why: string; weak_point: string; fix: string }; model: string; held_at: string; papers_added: boolean }
+
+/** POST /cheat/{trick}: a trick against the real guards, on a copy of a case. */
+export type Trick = 'hidden_order' | 'changed_amount' | 'wrong_person' | 'used_photo' | 'invented_proof' | 'changed_history';
+export interface CheatTarget { case_id: string; amount_minor: number; documents: ReadDocument[]; people: { id: string; name: string; role: Role }[]; photos: { document_id: string; case_id: string }[]; records: { id: string; case_id: string; who: string; decision: Decision; reason: string }[] }
+export interface CheatTry { text?: string; amount_minor?: number; person?: string; decision_type?: 'demand_issue' | 'settlement'; document_id?: string; record?: string }
+export interface CheatResult { caught: boolean; headline: string; guards: { name: string; stopped: boolean; detail: string }[] }
+
+/** GET /cases/{id}/what-if: the money for every fault share from 0 to 100, calculated by the fixed rules. */
+export interface WhatIf {
+  /** The fault share now: confirmed by a person, or only suggested by the agent. */
+  now_pct: number | null; confirmed: boolean; chance_pct: number; real_chance_pct: number; remaining_cost_minor: number; worth_from_pct: number | null;
+  rows: { fault_pct: number; recoverable_minor: number; expected_net_minor: number; go_on: boolean }[];
+}
+/** GET /history/check: does every record still fit its seal? */
+export interface HistoryCheck { records: number; ok: boolean; last_seal: string; wrong: { id: string; case_id: string; action: string } | null }
+
 /** GET /admin/overview: what is really running, for the admin pages. */
 export interface AdminOverview {
   users: User[];

@@ -31,3 +31,32 @@ test('an older API without this question still shows the people', async () => {
   render(<Login onSignIn={vi.fn()} />);
   expect(await screen.findByRole('button', { name: 'Sign in as Asha Menon, specialist' })).toBeTruthy();
 });
+
+test('pointing at an agent opens its card, and leaving closes it', () => {
+  vi.spyOn(api, 'loginMode').mockResolvedValue('choose');
+  const { container } = render(<Login onSignIn={vi.fn()} />);
+  const box = container.querySelector('.peek')!, prove = screen.getByRole('button', { name: 'Prove' });
+  expect(box.className).not.toContain('open');
+  fireEvent.mouseEnter(prove.closest('li')!);
+  expect(box.className).toContain('open');
+  expect(container.querySelector('.peek-card .on')!.textContent).toContain('A person confirms it');
+  fireEvent.mouseLeave(box);
+  expect(box.className).not.toContain('open');
+  fireEvent.focus(screen.getByRole('button', { name: 'Collect' })); // With the keyboard.
+  expect(container.querySelector('.peek-card .on')!.textContent).toContain('still open');
+});
+
+test.each([['specialist', 'Open the case queue', '#/'], ['admin', 'Open people and access', '#/people']] as const)('Home works from any page for a %s, and leads on', async (role, start, next) => {
+  const { App } = await import('../src/App');
+  vi.spyOn(api, 'me').mockResolvedValue({ id: 'U-1', email: 'a@example.com', name: 'Asha Menon', role, authority_limit_minor: 0, created_at: '' });
+  sessionStorage.setItem('recoverai_token', 'x');
+  for (const page of ['no-such-page', 'cases/C-1/court']) {
+    window.location.hash = `#/${page}`;
+    const { unmount } = render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Home' }));
+    expect(window.location.hash).toBe('#/home');
+    fireEvent.click((await screen.findAllByRole('button', { name: start }))[0]);
+    expect(window.location.hash).toBe(next);
+    unmount();
+  }
+});

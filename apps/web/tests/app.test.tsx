@@ -7,7 +7,7 @@ import { resetMock } from '../src/api/mock';
 import { guessType } from '../src/components/DocumentUpload';
 import { inr, toMinor } from '../src/format';
 
-beforeEach(() => { resetMock(); sessionStorage.clear(); window.location.hash = ''; });
+beforeEach(() => { resetMock(); sessionStorage.clear(); window.location.hash = '#/sign-in'; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 async function signIn(who: string) {

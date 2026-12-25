@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { api } from '../api/client';
 import { users } from '../api/mockData';
 import type { AdminOverview, CaseEvent, Stage, User } from '../api/types';
+import { SealedHistory } from '../components/SealedHistory';
 import { Status, Table } from '../components/ui';
 import { AGENTS, DECISIONS, initials, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
@@ -33,8 +34,8 @@ const People = () => <Page title="People and access" about="Who works here, and 
   <div className="panel"><h2>Who approves what</h2><Table head={['Decision', 'Approver']}>{d.approvers.map((a) => <tr key={a.decision_type}><td>{DECISIONS[a.decision_type]}</td><td>{a.roles.map((r) => words(r)).join(' and ')}</td></tr>)}
     <tr><td>{DECISIONS.settlement}</td><td>Anyone whose limit covers the amount. The limits are on the Settings page.</td></tr></Table></div></>}</Page>;
 
-const Activity = () => <Page title="Activity log" about="The newest entries of all cases. Times are UTC.">{(d) =>
-  <div className="panel"><Table head={['Time', 'Case', 'Who', 'What happened', 'Details']}>{d.events.map((e) => <tr key={e.id}><td className="id">{time(e.created_at)}</td><td><a className="link id" href={`#/cases/${e.case_id}`}>{e.case_id}</a></td><td>{who(e.actor, d.users)}</td><td>{words(e.action)}</td><td className="muted">{detail(e)}</td></tr>)}</Table></div>}</Page>;
+const Activity = () => <Page title="Activity log" about="The newest entries of all cases. Times are UTC.">{(d) => <><SealedHistory />
+  <div className="panel"><Table head={['Time', 'Case', 'Who', 'What happened', 'Details']}>{d.events.map((e) => <tr key={e.id}><td className="id">{time(e.created_at)}</td><td><a className="link id" href={`#/cases/${e.case_id}`}>{e.case_id}</a></td><td>{who(e.actor, d.users)}</td><td>{words(e.action)}</td><td className="muted">{detail(e)}</td></tr>)}</Table></div></>}</Page>;
 
 const Settings = () => <Page title="Settings" about="The values the rules use now. They are testing values, and they are changed in the code, not here.">{(d) =>
   <div className="panel"><Table head={['Setting', 'Value']}>{d.settings.map((s) => <tr key={s.name}><td>{s.name}</td><td><b>{s.value}</b></td></tr>)}</Table></div>}</Page>;

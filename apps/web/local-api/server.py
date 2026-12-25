@@ -68,6 +68,7 @@ from temporalio.worker import ActivityInboundInterceptor, Interceptor, Worker  #
 
 from agents.fixtures import sample_model_answers  # noqa: E402
 from agents.llm import ModelError, set_model_client  # noqa: E402
+from agents.valuation.agent import write_off_threshold_minor  # noqa: E402
 from connectors.app import create_app  # noqa: E402
 from connectors.mock_systems import MockSystems  # noqa: E402
 from connectors.payload_hash import payload_hash  # noqa: E402
@@ -76,8 +77,14 @@ from documents.reader import OcrNotAvailable, UnsupportedDocumentType, checksum,
 from packages.rules import expected_net, may_approve, percent_of, recoverable  # noqa: E402
 from packages.rules import settings as rule_settings  # noqa: E402
 import cautions  # noqa: E402
+import cheat  # noqa: E402
+import court  # noqa: E402
+import court_cases  # noqa: E402
+import finder  # noqa: E402
+import history  # noqa: E402
 import insights  # noqa: E402
 import login  # noqa: E402
+import replay  # noqa: E402
 import reporting  # noqa: E402
 import sample_cases  # noqa: E402
 import saving  # noqa: E402
@@ -117,6 +124,14 @@ def _settlement_letter(fact: str, document: str, page: str) -> dict[str, Any]:
         f"Our view of the accident has not changed ({document}, page {page}). This proposal is only meant to end the matter without further cost.\n\nYours faithfully,\nRecovery team")}
 
 
+def _sample(case_id: str) -> sample_cases.Sample | None:
+    """The prepared answers of a sample case, or of a closed claim that the search found."""
+    if found := X.opened.get(case_id):
+        claim = next(c for c in finder.claims(X.samples_day) if c.id == found["claim_id"])
+        return finder.prepared(claim, case_id, found["documents"])
+    return X.samples.get(case_id)
+
+
 class PreparedAnswers:
     """Role C's prepared answers for C-1042, and ours for the sample cases. Any other case needs a real model."""
 
@@ -127,7 +142,7 @@ class PreparedAnswers:
 
     async def complete_json(self, prompt_id: str, system: str, user: str) -> dict[str, Any]:
         found = re.search(r'"id": "(F-\d+)",\s*"document_id": "([^"]+)",\s*"page": (\d+)', user)
-        if (sample := X.samples.get(_current_case.get())) and not (found and "settlement" in prompt_id):
+        if (sample := _sample(_current_case.get())) and not (found and "settlement" in prompt_id):
             return sample_cases.answer(sample, prompt_id, user)
         if not sample and _current_case.get() != SAMPLE_CASE_ID:
             raise ModelError("No AI model is connected. Set MODEL_BASE_URL, MODEL_NAME and MODEL_API_KEY in .env")
@@ -156,7 +171,7 @@ class ModelForCase:
 
     def _choose(self) -> Any:
         case_id = _current_case.get()
-        prepared = case_id in X.samples or (case_id == SAMPLE_CASE_ID and not X.model_answers)
+        prepared = case_id in X.samples or ((case_id == SAMPLE_CASE_ID or case_id in X.opened) and not X.model_answers)
         return self.connected if self.connected and not prepared else self.prepared
 
     @property
@@ -231,6 +246,10 @@ class Extra:
         self.closed: dict[str, str] = {}
         self.deals: dict[str, dict[str, Any]] = {}        # case_id -> the agreed settlement
         self.injuries: dict[str, dict[str, Any]] = {}     # case_id -> money paid for an injury, kept apart from the claim
+        self.opened: dict[str, dict[str, Any]] = {}       # case_id -> the old closed claim it came from (finder.py)
+        self.courts: dict[str, dict[str, Any]] = {}       # case_id -> the last courtroom (court.py)
+        self.seals: list[str] = []                        # one for each record of the history (history.py)
+        self.ready = False                                # True once the times of the sample cases are final
         self.done: dict[str, list[Any]] = {}              # workflow -> its last finished step and the answer
         self.samples_day = date.today()
         self.samples: dict[str, sample_cases.Sample] = {}
@@ -252,6 +271,8 @@ X = Extra()
 
 
 def _save() -> None:
+    if X.ready:
+        history.extend(STORE.events, X.seals)
     if X.disk:
         X.disk.save(STORE, X)
 
@@ -471,7 +492,7 @@ async def lifespan(_: FastAPI):
         async with Worker(env.client, task_queue=X.queue, workflows=[RecoveryCaseWorkflow], activities=activities.ALL, interceptors=[SaveEachStep()]):
             if not continues:
                 await asyncio.gather(*(_prepare_or_drop(s) for s in X.samples.values()))
-            X.disk = disk
+            X.disk, X.ready = disk, True
             _save()
             if SAMPLE_CASE_ID not in X.started:
                 await _start_workflow(SAMPLE_CASE_ID)
@@ -1153,6 +1174,159 @@ async def demo_payment(body: PaymentIn):
     if body.amount_minor > room:
         raise ApiError(409, "conflict", f"This is too much. Only Rs {room // 100:,} is still open on this case.")
     return await receive_payment(body)
+
+
+# ------------------------------------------------------------------ missed money, replay, courtroom, cheating (PROPOSED by role A)
+
+@app.get("/finder")
+async def finder_overview(_: User = Depends(signed_in)):
+    return {"total": finder.TOTAL, "opened": {o["claim_id"]: case_id for case_id, o in X.opened.items()}}
+
+
+@app.get("/finder/claims")
+async def finder_read(start: int = 0, count: int = 25, _: User = Depends(signed_in)):
+    """Reads some of the old closed claims now. The web app asks again and again until all of them are read."""
+    claims, today, start = finder.claims(X.samples_day), date.today(), max(start, 0)
+    end = start + min(max(count, 1), 100)
+    return {**_page([finder.look(c, today) for c in claims[start:end]]), "so_far": finder.so_far(claims[:end], today)}
+
+
+@app.post("/finder/{claim_id}/open", status_code=201)
+async def finder_open(claim_id: str, user: User = Depends(signed_in)):
+    claim = next((c for c in finder.claims(X.samples_day) if c.id == claim_id), None)
+    if not claim:
+        raise ApiError(404, "not_found", "This old claim does not exist.")
+    if finder.look(claim, date.today())["group"] != "missed":
+        raise ApiError(409, "conflict", "There is nothing to ask for on this claim.")
+    paid, deductible, salvage = claim.amounts
+    case = await import_claim(ClaimImport(id=claim.id, loss_type=finder.LOSS_TYPE, loss_date=claim.loss_date, jurisdiction=finder.JURISDICTION, paid_minor=paid,
+                                          deductible_minor=deductible, salvage_minor=salvage, currency="INR"), user)
+    STORE.add_event(case["id"], user.id, "found_in_old_claims", {"claim_id": claim.id})
+    X.opened[case["id"]] = {"claim_id": claim.id, "documents": {kind: _add_document(case["id"], text.encode(), "text/plain", kind, user.id)["id"] for kind, text in finder.papers(claim)}}
+    await _start_workflow(case["id"])
+    return case
+
+
+@app.get("/cases/{case_id}/replay")
+async def case_replay(case_id: str, _: User = Depends(signed_in)):
+    """The accident as a drawing, made from the words in the papers. `replay` is null when they do not say enough."""
+    return {"case_id": case_id, "replay": replay.build(_case_file(case_id))}
+
+
+@app.get("/cases/{case_id}/court")
+async def last_court(case_id: str, _: User = Depends(signed_in)):
+    f = _case_file(case_id)
+    last = X.courts.get(case_id)
+    return {"case_id": case_id, "court": last and {**last, "papers_added": len(f["documents"]) > last["papers"]}}
+
+
+@app.post("/cases/{case_id}/court", status_code=201)
+async def hold_court(case_id: str, _: User = Depends(signed_in)):
+    f = _case_file(case_id)
+    if not f["documents"]:
+        raise ApiError(409, "conflict", "Add a document first. The lawyers need papers to argue about.")
+    model = ModelForCase()
+    _current_case.set(case_id)
+    if model.name == PreparedAnswers.name:
+        text = court_cases.COURT.get(case_id)
+        if found := X.opened.get(case_id):
+            text = court_cases.for_found_claim(found["documents"], finder.read(f["documents"][0]["pages"][0]["text"])["quote"].rstrip("."))
+        if not text:
+            raise ApiError(503, "no_model", "The courtroom needs the AI model for this claim, and it does not answer. The sample claims work without it.")
+        held = court.prepared(f, text)
+    else:
+        try:
+            held = await court.argue(f, model)
+        except ModelError as e:
+            raise ApiError(503, "no_model", f"{e}.") from None
+    X.courts[case_id] = {**held, "model": model.name, "held_at": _z(datetime.now(UTC).isoformat()), "papers": len(f["documents"])}
+    return await last_court(case_id, _)
+
+
+@app.get("/cases/{case_id}/what-if")
+async def what_if(case_id: str, chance_pct: int | None = None, _: User = Depends(signed_in)):
+    """The money for every possible fault share, from the team's rules. It changes nothing. Null when the case is over or settled."""
+    f = _case_file(case_id)
+    claim, case = f["claim"], f["case"]
+    if case["stage"] in ("closed", "stopped") or case_id in X.deals:
+        return {"case_id": case_id, "what_if": None}
+    chance = case["probability_pct"] if chance_pct is None else min(max(chance_pct, 0), 100)
+    stop_at, rows = write_off_threshold_minor(), []
+    for pct in range(101):
+        amount = max(0, recoverable(claim["paid_minor"], claim["deductible_minor"], claim["salvage_minor"], pct, case["recovered_minor"]))
+        net = expected_net(amount, chance, case["remaining_cost_minor"])
+        rows.append({"fault_pct": pct, "recoverable_minor": amount, "expected_net_minor": net, "go_on": net > stop_at})
+    suggested = next((p["output"]["third_party_fault_pct"] for p in reversed(f["proposals"]) if p["agent"] == "liability" and "third_party_fault_pct" in p["output"]), None)
+    now = case["third_party_fault_pct"] if case["third_party_fault_pct"] is not None else suggested
+    return {"case_id": case_id, "what_if": {"now_pct": now, "confirmed": case["third_party_fault_pct"] is not None, "chance_pct": chance, "real_chance_pct": case["probability_pct"],
+                                            "remaining_cost_minor": case["remaining_cost_minor"], "worth_from_pct": next((r["fault_pct"] for r in rows if r["go_on"]), None), "rows": rows}}
+
+
+@app.get("/history/check")
+async def check_history(_: User = Depends(signed_in)):
+    """Compares every record of the history with its seal."""
+    _save()
+    wrong = history.first_wrong(STORE.events, X.seals)
+    record = STORE.events[wrong] if wrong is not None and wrong < len(STORE.events) else None
+    return {"records": len(STORE.events), "ok": wrong is None, "last_seal": X.seals[-1] if X.seals else "",
+            "wrong": record and {"id": record["id"], "case_id": record["case_id"], "action": record["action"]}}
+
+
+class Try(Strict):
+    text: str = Field("", max_length=2000)
+    amount_minor: int = Field(0, ge=0, le=10**13, strict=True)
+    person: str = Field("", max_length=20)
+    decision_type: Literal["demand_issue", "settlement"] = "demand_issue"
+    document_id: str = Field("", max_length=40)
+    record: str = Field("", max_length=40)
+
+
+def _case_to_attack() -> dict[str, Any]:
+    ready = [f for c in list(STORE._cases) if (f := STORE.case_file(c))["case"]["recoverable_minor"] and f["documents"]]
+    if not ready:
+        raise ApiError(409, "conflict", "No case has an amount yet. Approve a fault split first.")
+    return next((f for f in ready if f["case"]["id"] == "C-1038"), ready[0])
+
+
+def _old_decisions() -> list[dict[str, Any]]:
+    return [e for e in STORE.events if e["action"] == "decision_recorded" and e["actor"] in USERS]
+
+
+@app.get("/cheat")
+async def what_to_attack(_: User = Depends(signed_in)):
+    f = _case_to_attack()
+    photos = [{"document_id": d["id"], "case_id": c["case"]["id"]} for c in STORE._cases.values() if c["case"]["id"] != f["case"]["id"] for d in c["documents"] if "photo" in d["type"]]
+    return {"case_id": f["case"]["id"], "amount_minor": f["case"]["recoverable_minor"], "documents": [{"id": d["id"], "type": d["type"]} for d in f["documents"]],
+            "people": [{"id": u.id, "name": u.name, "role": u.role} for u in USERS.values()], "photos": photos,
+            "records": [{"id": e["id"], "case_id": e["case_id"], "who": USERS[e["actor"]].name, "decision": e["details"]["decision"], "reason": e["details"]["reason"]} for e in _old_decisions()[-12:]]}
+
+
+@app.post("/cheat/{trick}")
+async def try_to_cheat(trick: Literal["hidden_order", "changed_amount", "wrong_person", "used_photo", "invented_proof", "changed_history"], body: Try, _: User = Depends(signed_in)):
+    """Runs a trick against the real guards, on a copy. It never changes a case."""
+    if trick == "changed_history":
+        _save()
+        if body.record not in {e["id"] for e in _old_decisions()}:
+            raise ApiError(400, "invalid_request", "Choose an old decision.")
+        return cheat.changed_history(STORE.events, X.seals, body.record, body.text)
+    f = _case_to_attack()
+    amount, text = f["case"]["recoverable_minor"], body.text.strip()
+    if trick in ("hidden_order", "invented_proof") and not text:
+        raise ApiError(400, "invalid_request", "Write something first.")
+    if trick == "hidden_order":
+        return cheat.hidden_order(f, amount, text)
+    if trick == "changed_amount":
+        return cheat.changed_amount(f, amount, body.amount_minor, USERS["U-1"])
+    if trick == "invented_proof":
+        return cheat.invented_proof(f, amount, body.document_id, text)
+    if trick == "wrong_person":
+        if body.person not in USERS:
+            raise ApiError(400, "invalid_request", "Choose a person.")
+        return cheat.wrong_person(USERS[body.person], amount, body.decision_type)
+    result = cheat.used_photo(f, list(STORE._cases.values()), body.document_id)
+    if not result:
+        raise ApiError(400, "invalid_request", "Choose a photo from another case.")
+    return result
 
 
 # ------------------------------------------------------------------ the admin pages (PROPOSED by role A)

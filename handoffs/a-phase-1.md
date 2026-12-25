@@ -74,4 +74,12 @@ See `apps/web/README.md`.
 Points 28 and 29 are solved in `local-api/server.py`, for the local run only.
 Points 10, 16, 17, 19, 20, 25 and 27 are fixed for the local run only, in `apps/web/local-api/team_fixes.py`. No teammate's file was changed.
 
+39. **Missed money (C, D):** `GET /finder`, `GET /finder/claims` and `POST /finder/{claim}/open`. Fixed checks read the notes of 500 invented closed claims (`local-api/finder.py`). Real old claims need an import (B).
+40. **Accident replay (C):** `GET /cases/{id}/replay` (`local-api/replay.py`). It knows eleven kinds of accident. Any other kind gets no drawing. It is not evidence and does not change the fault share.
+41. **Courtroom (C):** `GET` and `POST /cases/{id}/court` (`local-api/court.py`). Four AI calls, tested only with a pretend model, because the real one does not answer now. It decides nothing. The prompts should move to Role C's folder if the team keeps this.
+42. **Try to cheat it (D):** `GET /cheat` and `POST /cheat/{trick}`. It uses Role C's output check and Role D's approval guard as they are, on a copy. Known limit: a photo that was edited is not recognised.
+
+43. **What if (D):** `GET /cases/{id}/what-if` calls Role D's rules for every fault share, and Role C's limit for the advice.
+44. **Sealed history (B):** `GET /history/check` (`local-api/history.py`). Every history record gets a hash of itself and the one before. The real database should do the same, and keep the newest seal in another place too. Without that, a person who can rewrite all the seals is not caught.
+
 Not done: the Power BI report file itself (`.pbix`), which must be made in Power BI Desktop, and the web Docker image.

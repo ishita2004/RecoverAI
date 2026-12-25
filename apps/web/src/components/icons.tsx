@@ -17,6 +17,12 @@ const PATHS = {
   injury: 'M9.5 4h5v5.5H20v5h-5.5V20h-5v-5.5H4v-5h5.5z',
   copy: 'M8.5 8.5h11v11h-11zM5 15.5v-11h11',
   differ: 'M5 9h14M5 15h14M15.5 5l-7 14',
+  play: 'M8 5.5v13l10.5-6.5z',
+  pause: 'M8.5 5.5v13M15.5 5.5v13',
+  again: 'M19 12a7 7 0 1 1-2.2-5.1M19 4v4.5h-4.5',
+  lock: 'M6.5 11h11v8.5h-11zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  person: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M4.5 20c.6-4 3.6-6 7.5-6s6.9 2 7.5 6',
+  home: 'M4 11.5 12 4.5l8 7M6.5 9.5v10h11v-10M10 19.5v-5.5h4v5.5',
   arrow: 'M5 12h14M13 6l6 6-6 6',
 } as const;
 export type IconName = keyof typeof PATHS;

@@ -27,6 +27,22 @@ Close the two windows to stop. The cases are saved in `local-api/data` after eve
 
 After a new claim's last document is added, the agents wait 20 seconds before they start, so they see every document. `team_fixes.py` holds small fixes to teammates' code, for the local run only.
 
+**Home page:** `#/home` opens before the sign-in, and from the Home button. Scrolling drives our customer's car past the six agents, and the text beside the road explains each step. In a talk, the left and right arrow keys or a clicker go from part to part. It explains the agents and shows no example claim. If an agent changes, change its text in `src/pages/Landing.tsx`.
+
+**Moving between pages** (`src/move.ts`): use `go()` from `src/hooks.ts` to open a page, and the change is animated. With animations turned off in Windows, the page just changes.
+
+**To show in a demo:** press **Guided demo** at the top. It opens the best parts one after the other and says what to tell the audience.
+
+
+- **Missed money:** reads 500 invented closed claims and finds the ones where nobody asked the other side to pay. "Open a case" sends one through all the agents.
+- **Accident** (a tab on each case): a moving drawing made from the words in the papers. If two papers do not agree, both versions are there.
+- **Courtroom** (a tab on each case): a lawyer for us, a lawyer for the other side and a judge. An argument without a real quote is struck out.
+- **What if** (on the Money tab): move the fault share or the chance, and see the money and the advice change.
+- **Sealed history** (on the History tab and the admin's Activity log): every record has a seal, so a changed one is found.
+- **Try to cheat it:** six tricks against the real guards, on a copy of a case.
+
+Only the courtroom can use the AI, everything else here is fixed checks. The courtroom uses prepared texts for the sample cases, and the AI model for new claims.
+
 **Sign-in:** you choose an invented person, with no password. To use passwords, double-click `set-password.cmd` for each person, add `LOGIN_MODE=password` to the `.env` file, and start again. This is only for local use, until the company sign-in exists.
 
 Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local-api/` when role B's `apps/api` is ready.
@@ -38,4 +54,4 @@ Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local
 | `src/components` | Live agent view, special situations, case story, money picture, charts, suggestion card with decision, document viewer, upload |
 | `tests` | `contract.test.ts` checks the mock against `contracts/`; the others click through the screens |
 
-**Proposed endpoints:** `/cases/{id}/valuation`, `/cases/{id}/activity`, `/cases/{id}/insights`, `/insights`, `/cases/{id}/report`, `/cases/{id}/details`, `/cases/{id}/extras` with offers and injury money, `/login`, `/logout`, `/reporting/{table}.csv`, `/admin/overview` and the fields of `/metrics/portfolio` are not in contract 1.0 yet. They are typed at the bottom of `src/api/types.ts`. The app hides those parts when an API does not have them.
+**Proposed endpoints:** `/cases/{id}/valuation`, `/cases/{id}/activity`, `/cases/{id}/insights`, `/insights`, `/cases/{id}/report`, `/cases/{id}/details`, `/cases/{id}/extras` with offers and injury money, `/login`, `/logout`, `/reporting/{table}.csv`, `/finder`, `/cases/{id}/replay`, `/cases/{id}/court`, `/cases/{id}/what-if`, `/history/check`, `/cheat`, `/admin/overview` and the fields of `/metrics/portfolio` are not in contract 1.0 yet. They are typed at the bottom of `src/api/types.ts`. The app hides those parts when an API does not have them.
