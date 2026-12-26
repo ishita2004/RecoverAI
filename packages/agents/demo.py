@@ -17,7 +17,7 @@ import os
 import sys
 from pathlib import Path
 
-from documents import checksum, pages_needing_ocr, read_pages
+from documents import checksum, pages_needing_review, read_pages
 
 from .fixtures import sample_case_file, sample_model_answers, sample_rule_results
 from .llm import ScriptedModelClient, set_model_client
@@ -43,11 +43,11 @@ def scan_and_ocr(case_file: CaseFile, save_dir: Path | None) -> None:
         document.checksum = checksum(pdf)
         document.storage_key = f"cases/{case_file.case.id}/{document.id}.pdf"
 
-        missing = pages_needing_ocr(pages)
+        check = pages_needing_review(pages)
         print(f"\n{document.id} ({document.type}), {len(pages)} scanned page(s)"
-              + (f", NO TEXT on pages {missing}" if missing else ""))
+              + (f", a person should check pages {check}" if check else ""))
         for page in pages:
-            print(f"  --- page {page.page} (OCR) ---")
+            print(f"  --- page {page.page} (OCR, confidence {page.ocr_confidence_pct}%) ---")
             for line in page.text.splitlines():
                 print(f"  {line}")
     if save_dir:

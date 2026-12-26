@@ -19,9 +19,9 @@ from ..schemas import (
     AgentInput, AgentName, AgentOutput, AgentStatus, CaseFile, ChecklistItem,
     LiabilityProposal, Versions,
 )
-from ..runtime.base import EVIDENCE_FORMAT, Draft, ask_model, model_name, parse_draft
+from ..runtime.base import EVIDENCE_FORMAT, Draft, answer_schema, ask_model, model_name, parse_draft
 
-PROMPT_VERSION = "liability-1"
+PROMPT_VERSION = "liability-2"
 
 TASK = """\
 Suggest what share of fault, from 0 to 100, lies with the third party for
@@ -38,6 +38,8 @@ ANSWER_FORMAT = {
     "evidence": EVIDENCE_FORMAT,
     "conflicts": ["each disagreement between documents"],
 }
+
+ANSWER_SCHEMA = answer_schema(third_party_fault_pct={"type": "integer"})
 
 # Checklist items and the document types that satisfy them.
 # Document type names are an open question for Role B (see handoff note).
@@ -65,7 +67,7 @@ def build_checklist(case_file: CaseFile) -> list[ChecklistItem]:
 
 
 async def run(data: AgentInput) -> AgentOutput:
-    raw = await ask_model(PROMPT_VERSION, TASK, data.case_file, ANSWER_FORMAT)
+    raw = await ask_model(PROMPT_VERSION, TASK, data.case_file, ANSWER_FORMAT, schema=ANSWER_SCHEMA)
     draft = parse_draft(LiabilityDraft, raw)
 
     conflicts = list(draft.conflicts)

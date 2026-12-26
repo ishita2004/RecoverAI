@@ -7,6 +7,8 @@ from .reader import (
     checksum,
     normalise_text,
     pages_needing_ocr,
+    pages_needing_review,
+    prepare_image,
     read_pages,
 )
 
@@ -17,5 +19,7 @@ __all__ = [
     "checksum",
     "normalise_text",
     "pages_needing_ocr",
+    "pages_needing_review",
+    "prepare_image",
     "read_pages",
 ]

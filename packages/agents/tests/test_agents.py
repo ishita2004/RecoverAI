@@ -37,13 +37,66 @@ def test_detection_shows_both_names_when_they_differ(use_answers, answers, make_
     assert any("R. Other" in c and "Ravi Sample" in c for c in out.conflicts)
 
 
-def test_detection_no_recovery_is_ready_with_reason(use_answers, make_input):
-    use_answers({"detection": {"recovery_flag": False, "third_party_name": "Someone",
-                               "reason": "Single vehicle hit a wall.", "evidence": [], "conflicts": []}})
-    out = run(detection.run(make_input()))
+NO_RECOVERY = {"recovery_flag": False, "third_party_name": "Someone",
+               "reason": "Single vehicle hit a wall.", "evidence": [], "conflicts": []}
+
+
+def test_detection_no_recovery_is_ready_with_reason(use_answers, case_file, make_input):
+    case_file.documents = []
+    add_document(case_file, "D-40", "claim_notes",
+                 "Policyholder skidded on a wet road and hit a wall. No other vehicle was involved.")
+    use_answers({"detection": NO_RECOVERY})
+
+    out = run(detection.run(make_input(case_file=case_file)))
+
     assert out.status == AgentStatus.ready
     assert out.proposal == {"recovery_flag": False, "third_party_name": None,
                             "reason": "Single vehicle hit a wall."}
+
+
+def test_detection_safety_net_catches_a_missed_case(use_answers, make_input):
+    # The model says "no recovery", but the police report says the third party failed to give way.
+    use_answers({"detection": NO_RECOVERY})
+
+    out = run(detection.run(make_input()))
+
+    assert out.status == AgentStatus.needs_review
+    assert out.proposal["recovery_flag"] is False          # the model's answer is kept, not changed
+    assert "D-7 page 2" in out.conflicts[0]
+
+
+def test_detection_safety_net_finds_a_buried_line(case_file):
+    case_file.documents = []
+    add_document(case_file, "D-41", "claim_notes",
+                 "Repairs done. Customer called.",
+                 "Follow-up: a delivery van reversed into her parked car.")
+    words = detection.agent.find_warning_words(case_file)
+    assert [(w.document_id, w.page, w.phrase) for w in words] == [("D-41", 2, "reversed into")]
+
+
+@pytest.mark.parametrize("text", [
+    "No other vehicle was involved.",
+    "There was not any third party.",
+    "Skidded on oil without other vehicle nearby.",
+])
+def test_detection_safety_net_ignores_negated_phrases(case_file, text):
+    case_file.documents = []
+    add_document(case_file, "D-42", "claim_notes", text)
+    assert detection.agent.find_warning_words(case_file) == []
+
+
+def test_every_agent_sends_a_strict_schema(model, make_input, answers):
+    import jsonschema
+
+    for module in (detection, eligibility, liability, valuation):
+        run(module.run(make_input()))
+    schemas = {call["prompt_id"].split("-")[0]: call["schema"] for call in model.calls}
+
+    assert set(schemas) == {"detection", "eligibility", "liability", "valuation"}
+    for agent, schema in schemas.items():
+        assert schema["additionalProperties"] is False
+        assert set(schema["required"]) == set(schema["properties"])   # strict mode: all required
+        jsonschema.validate(answers[agent], schema)                   # the sample answers fit
 
 
 # ---------------------------------------------------------------- eligibility
@@ -133,3 +186,20 @@ def test_valuation_write_off_needs_specialist(model, make_input, rule_results):
 def test_valuation_follows_rules_recommendation(model, make_input, rule_results):
     out = run(valuation.run(make_input(rule_results={**rule_results, "recommendation": "write_off"})))
     assert out.proposal["recommendation"] == "write_off"
+
+
+def test_client_without_schema_argument_still_works(answers, make_input):
+    """Older clients and test fakes take only (prompt_id, system, user)."""
+
+    class OldClient:
+        name = "old-client"
+
+        async def complete_json(self, prompt_id, system, user):
+            return answers[prompt_id.split("-")[0]]
+
+    set_model_client(OldClient())
+    try:
+        out = run(liability.run(make_input()))
+    finally:
+        set_model_client(None)
+    assert out.proposal["third_party_fault_pct"] == 70

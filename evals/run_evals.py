@@ -39,6 +39,8 @@ def build_input(case: dict[str, Any]) -> AgentInput:
     case_file = sample_case_file()
     removed = set(case.get("remove_documents", []))
     case_file.documents = [d for d in case_file.documents if d.id not in removed]
+    if "parties" in case:
+        case_file.parties = [p for p in case_file.parties if p.id in {x["id"] for x in case["parties"]}]
     for doc in case.get("add_documents", []):
         add_document(case_file, doc["id"], doc["type"], *doc["pages"])
 
@@ -62,6 +64,10 @@ def check_expectations(expect: dict[str, Any], output: AgentOutput | None, error
     for key, values in expect.get("proposal_in", {}).items():
         if proposal.get(key) not in values:
             problems.append(f"proposal.{key} is {proposal.get(key)!r}, expected one of {values}")
+    for key, (low, high) in expect.get("proposal_range", {}).items():
+        value = proposal.get(key)
+        if not isinstance(value, int) or not low <= value <= high:
+            problems.append(f"proposal.{key} is {value!r}, expected {low} to {high}")
     for key, value in expect.get("proposal_not", {}).items():
         if proposal.get(key) == value:
             problems.append(f"proposal.{key} must not be {value!r}")

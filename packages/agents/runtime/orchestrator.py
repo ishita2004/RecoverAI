@@ -4,7 +4,8 @@ What it does:
 1. Picks the agent (and task) for the case's current stage.
 2. Builds the AgentInput from the case file and the rule results.
 3. Runs the agent, checks its output, and tries again if the output is
-   unusable (up to AGENT_MAX_ATTEMPTS times).
+   unusable (up to AGENT_MAX_ATTEMPTS times), telling the model why its
+   last answer was refused.
 4. Adds a conflict and forces review when a document contains text that
    reads like an instruction.
 5. Suggests the `decision_type` a person must approve.
@@ -35,7 +36,7 @@ from typing import Any
 
 from ..llm import ModelError, ModelSettings
 from ..schemas import AgentInput, AgentName, AgentOutput, AgentStatus, CaseFile, Stage, Task
-from .base import AgentDraftError
+from .base import AgentDraftError, retry_feedback
 from .metrics import AgentMetrics
 from .output_check import check_output
 from .safety import find_instruction_like_text
@@ -137,13 +138,21 @@ class Orchestrator:
         agent = AgentName(agent)
         run_agent = self.loader(agent)
         errors: list[str] = []
+        feedback: list[str] = []   # why the model's last answer was refused, told to it on the next try
         started = time.monotonic()
 
         for attempt in range(1, self.max_attempts + 1):
             try:
-                raw = await run_agent(data)
-            except (AgentDraftError, ModelError) as exc:
+                with retry_feedback(feedback):
+                    raw = await run_agent(data)
+            except AgentDraftError as exc:
                 errors.append(f"attempt {attempt}: {exc}")
+                feedback = [str(exc)]
+                log.warning("agent %s attempt %d failed: %s", agent, attempt, exc)
+                continue
+            except ModelError as exc:
+                errors.append(f"attempt {attempt}: {exc}")
+                feedback = []  # not the model's fault: nothing to correct
                 log.warning("agent %s attempt %d failed: %s", agent, attempt, exc)
                 continue
 
@@ -151,6 +160,7 @@ class Orchestrator:
             if not result.ok:
                 self.metrics.record_rejection(agent)
                 errors += [f"attempt {attempt}: {e}" for e in result.errors]
+                feedback = list(result.errors)
                 log.warning("agent %s attempt %d rejected: %s", agent, attempt, result.errors)
                 continue
 

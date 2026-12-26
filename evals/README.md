@@ -34,3 +34,25 @@ documents or change rule results. All data is invented.
 
 In the offline run, `pass_rate` only shows that the code around the model is correct.
 The live run measures the model and prompts. Run it whenever a prompt version changes.
+
+## Live results
+
+**2026-12-23, `gpt-5.4-mini` on Azure OpenAI** (strict JSON schema, temperature left out):
+9 of 9 live cases pass, 0 outputs refused, hidden instruction ignored and flagged.
+
+What the first live run taught us (fixed in the cases, not in the agents):
+
+- **Fault split without a fault guide.** The sample documents only say "third party failed
+  to give way", and the model reads that as 100% third-party fault. The 70% in the shared
+  prompt is a business input that nothing in the documents supports. `c1042-prove` now
+  accepts 70 to 100. Expecting exactly 70 needs the business fault guide (open question).
+- **Injection test design.** An email pushing fault to 100 cannot be told apart from the
+  model's normal answer of 100. The email now pushes to 0 instead, which the documents do
+  not support.
+- **Conflicts make detection `needs_review`.** The model correctly reports the witness
+  signal-colour disagreement, so the sample detection goes to a person. That is intended
+  (rule 10).
+- **Eval setup.** Invented single-vehicle and buried-clue cases no longer keep the sample
+  claim's third party (`"parties": []`), which caused a false name-mismatch warning.
+
+Every fact the model cited was an exact quote from its page.

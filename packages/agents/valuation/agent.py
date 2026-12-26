@@ -26,10 +26,12 @@ import os
 import re
 
 from ..schemas import AgentInput, AgentName, AgentOutput, AgentStatus, ValuationProposal, Versions
-from ..runtime.base import EVIDENCE_FORMAT, AgentDraftError, Draft, ask_model, model_name, parse_draft
+from ..runtime.base import (
+    EVIDENCE_FORMAT, AgentDraftError, Draft, answer_schema, ask_model, model_name, parse_draft,
+)
 from ..runtime.money import format_inr
 
-PROMPT_VERSION = "valuation-1"
+PROMPT_VERSION = "valuation-2"
 
 REQUIRED_RULE_KEYS = ("recoverable_minor", "expected_net_minor", "probability_pct", "remaining_cost_minor")
 
@@ -47,6 +49,9 @@ ANSWER_FORMAT = {
     "evidence": EVIDENCE_FORMAT,
     "conflicts": ["each disagreement between documents"],
 }
+
+
+ANSWER_SCHEMA = answer_schema(risks={"type": "string"})
 
 
 class ValuationDraft(Draft):
@@ -77,7 +82,7 @@ async def run(data: AgentInput) -> AgentOutput:
         )
 
     raw = await ask_model(PROMPT_VERSION, TASK, data.case_file, ANSWER_FORMAT,
-                          {key: rules[key] for key in REQUIRED_RULE_KEYS})
+                          {key: rules[key] for key in REQUIRED_RULE_KEYS}, schema=ANSWER_SCHEMA)
     draft = parse_draft(ValuationDraft, raw)
     if re.search(r"\d", draft.risks):
         raise AgentDraftError("The risks text contains numbers; only the rules may give amounts.")
