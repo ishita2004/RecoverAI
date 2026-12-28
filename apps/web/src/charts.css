@@ -11,29 +11,29 @@
 .ch-bars{--h:270px;list-style:none;margin:0;padding:0;display:flex}
 .ch-bars li{flex:1 1 0;min-width:0;position:relative;display:grid;grid-template-rows:calc(var(--h) + 44px) auto;text-align:center;border-radius:var(--small-radius)}
 .ch-plot{grid-area:1/1;align-self:end;position:relative;height:var(--h)}
-.ch-plot::before{content:"";position:absolute;left:0;right:0;bottom:calc(var(--zero)*100%);border-top:1px solid #c3cec8}
+.ch-plot::before{content:"";position:absolute;left:0;right:0;bottom:calc(var(--zero)*100%);border-top:1px solid var(--grid)}
 .ch-plot i{position:absolute}
 .ch-fill{left:calc(50% - 12px);width:24px;bottom:calc(var(--low)*100%);height:max(3px,(var(--high) - var(--low))*100%);background:var(--tone);border-radius:4px 4px 0 0;transform-origin:bottom;--start:scaleY(0);animation:ch-grow .45s calc(var(--i)*70ms) cubic-bezier(.2,.7,.3,1) backwards}
 .ch-back .ch-fill{border-radius:0 0 4px 4px;transform-origin:top}
-.ch-in,.ch-out{border-top:1px solid #93a29c}
+.ch-in,.ch-out{border-top:1px solid var(--field)}
 .ch-in{left:0;right:calc(50% + 14px);bottom:calc(var(--in)*100%)}
 .ch-out{right:0;left:calc(50% + 14px);bottom:calc(var(--out)*100%)}
 .ch-value{grid-area:1/1;align-self:end;justify-self:center;margin-bottom:calc(var(--high)*var(--h) + 7px);font-size:13.5px;line-height:1.1;font-weight:600;white-space:nowrap;z-index:1}
 .ch-name{grid-area:2/1;padding:10px 5px 8px;font-size:13px;line-height:1.3;color:var(--muted)}
-.ch-name small{display:block;margin-top:3px;font-size:12px;color:var(--ink)}
+.ch-name small{display:block;margin-top:3px;font-size:13px;color:var(--ink)}
 .ch-bars .ch-main{flex-grow:1.75;background:linear-gradient(to top,#d5ece5b3,#d5ece500 88%)}
 .ch-main .ch-fill{left:calc(50% - 22px);width:44px;border-top-left-radius:6px;border-top-right-radius:6px}
-.ch-zero .ch-fill{left:calc(50% - 14px);width:28px;height:1px;background:#93a29c;border-radius:0;animation:none}.ch-ink.ch-zero .ch-fill{display:none}
+.ch-zero .ch-fill{left:calc(50% - 14px);width:28px;height:1px;background:var(--field);border-radius:0;animation:none}.ch-ink.ch-zero .ch-fill{display:none}
 .ch-main .ch-in{right:calc(50% + 24px)}.ch-main .ch-out{left:calc(50% + 24px)}
 .ch-main .ch-value{font-size:27px;letter-spacing:-.03em;font-weight:650}
 .ch-main .ch-name{font-size:15px;font-weight:650;color:var(--ink)}
-.ch-loss.ch-main{background:linear-gradient(to top,#fbe7e4,#fbe7e400 88%)}.ch-loss .ch-value{color:var(--bad)}
+.ch-loss.ch-main{background:linear-gradient(to top,var(--bad-soft),#fbe7e400 88%)}.ch-loss .ch-value{color:var(--bad)}
 .ch-bars li:hover .ch-fill,.ch-bars li:focus-visible .ch-fill{filter:brightness(1.12)}
 /* One name for both directions, so the bars do not grow again when the screen is turned. */
 @keyframes ch-grow{from{transform:var(--start)}}
 
 .ch-tip{display:none;position:absolute;z-index:5;top:calc(100% - 4px);left:50%;translate:-50% 0;width:230px;background:var(--ink);color:#e8eeea;border-radius:var(--small-radius);padding:10px 14px;font-size:13px;line-height:1.4;text-align:left;font-weight:400;pointer-events:none}
-.ch-tip b{display:block;font-size:16px;color:#fff}
+.ch-tip b{display:block;font-size:16px;color:var(--white)}
 li:hover>.ch-tip,li:focus-visible>.ch-tip{display:block}
 .ch-bars li:first-child .ch-tip{left:0;translate:none}.ch-bars li:last-child .ch-tip{left:auto;right:0;translate:none}
 
@@ -54,7 +54,7 @@ li:hover>.ch-tip,li:focus-visible>.ch-tip{display:block}
 .ch-lead .ch-bars{--h:170px}
 .ch-lead .ch-name,.ch-lead summary{color:var(--ink)}
 .ch-lead .ch-plot::before{border-color:#13211d66}
-.ch-lead .ch-table{--line:#13211d33;--muted:#13211d}
+.ch-lead .ch-table{--line:#13211d33;--muted:var(--ink)}
 .ch-row{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(0,1fr);gap:0 8px}
 .ch-row>*{display:flex;flex-direction:column}
 .ch-row .ch-dark{flex:1;max-height:250px;align-content:space-between}
@@ -71,7 +71,7 @@ li:hover>.ch-tip,li:focus-visible>.ch-tip{display:block}
 .ch-case{display:flex;flex-direction:column;line-height:1.5}.ch-case .id:first-child{font-weight:600;text-decoration:underline;text-underline-offset:3px}
 .ch-due .ch-meter{grid-column:1/-1;height:5px}
 .ch-due .ch-unknown,.ch-due .ch-unknown:hover{background:var(--wait-soft)}.ch-unknown .ch-days,.ch-unknown .ch-days b{color:var(--wait)}
-.ch-due .ch-overdue,.ch-due .ch-overdue:hover{background:var(--bad)}.ch-overdue *{color:#fff!important}
+.ch-due .ch-overdue,.ch-due .ch-overdue:hover{background:var(--bad)}.ch-overdue *{color:var(--white)!important}
 
 .ch-wait{list-style:none;margin:0 0 14px;padding:0}
 .ch-wait li{display:flex;gap:16px;align-items:center;padding:9px 0;border-bottom:1px solid var(--line)}
@@ -83,9 +83,9 @@ li:hover>.ch-tip,li:focus-visible>.ch-tip{display:block}
 .ch-row .link{align-self:start}
 
 .ch-dark{background:var(--ink);color:#c5d2cc;display:grid;grid-template-columns:1fr 1fr;gap:0 24px}
-.ch-dark h2{grid-column:1/-1;color:#fff}.ch-dark p{margin:0;font-size:14px}
-.ch-dark b{display:block;font-size:30px;line-height:1.15;letter-spacing:-.03em;font-weight:600;color:#fff}
-.ch-dark .ch-alert b{color:#ff9a5c}
+.ch-dark h2{grid-column:1/-1;color:var(--white)}.ch-dark p{margin:0;font-size:14px}
+.ch-dark b{display:block;font-size:30px;line-height:1.15;letter-spacing:-.03em;font-weight:600;color:var(--white)}
+.ch-dark .ch-alert b{color:var(--orange)}
 
 .ch-total{margin:0;color:var(--muted)}
 .ch-total b{font-size:38px;line-height:1;letter-spacing:-.035em;font-weight:600;color:var(--ink);white-space:nowrap;margin-right:14px}
@@ -109,7 +109,7 @@ li:hover>.ch-tip,li:focus-visible>.ch-tip{display:block}
   .ch-name{grid-area:1/1;padding:0;font-size:14px}.ch-name small{font-size:13px;margin:0}
   .ch-value{grid-area:1/2;margin:0;font-size:15px;justify-self:end;align-self:baseline}
   .ch-plot{grid-area:2/1/auto/-1;height:14px;align-self:auto}
-  .ch-plot::before{top:-2px;bottom:-2px;left:calc(var(--zero)*100%);right:auto;border:0;border-left:1px solid #c3cec8}
+  .ch-plot::before{top:-2px;bottom:-2px;left:calc(var(--zero)*100%);right:auto;border:0;border-left:1px solid var(--grid)}
   .ch-in,.ch-out{display:none}
   .ch-fill,.ch-main .ch-fill{top:0;bottom:auto;height:100%;left:min(var(--low)*100%,100% - 3px);width:max(3px,(var(--high) - var(--low))*100%);border-radius:0 4px 4px 0;transform-origin:left;--start:scaleX(0)}
   .ch-zero .ch-fill{left:calc(var(--low)*100% - 1px);width:2px;height:100%}

@@ -1,25 +1,135 @@
-<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>The other side (demo)</title>
-<style>body{font:16px/1.5 "Segoe UI",system-ui,sans-serif;background:#f3f5f2;color:#13211d;max-width:760px;margin:32px auto;padding:0 16px}
-section{background:#fff;border-radius:20px;padding:22px;margin:0 0 10px}h1,h2{letter-spacing:-.02em;margin:0 0 8px}h2{font-size:19px}pre{white-space:pre-wrap;font:14px/1.6 Consolas,monospace;background:#f3f5f2;padding:16px;border-radius:12px}
-label{display:block;font-weight:600;margin:10px 0 4px}input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #93a29c;border-radius:12px}
-button{font:inherit;font-weight:600;background:#13211d;color:#fff;border:0;border-radius:99px;padding:10px 20px;margin-top:12px;cursor:pointer}#msg{position:sticky;top:10px;margin:0 0 10px;font-weight:600;background:#13211d;color:#fff;border-radius:14px;padding:12px 18px}#msg:empty{display:none}button:disabled{opacity:.5;cursor:default}</style>
-<h1>The other side</h1><p>Demo page. Pretend you are the other driver's insurer: read the letter, then reply or pay.</p><p id="msg" role="status"></p>
-<section><h2>Inbox</h2><div id="inbox">Loading</div></section>
-<section><label for="case">Case</label><input id="case" value="C-1042"></section>
-<section><h2>Send a reply</h2><label for="text">Your letter</label><textarea id="text" rows="4">We do not agree that our driver was at fault.</textarea><button id="reply">Send reply</button></section>
-<section><h2>Offer less, to end the matter</h2><label for="offer">Amount in rupees</label><input id="offer" inputmode="numeric" placeholder="For example 180000"><button id="sendoffer">Send offer</button></section>
-<section><h2>Make a payment</h2><label for="amount">Amount in rupees</label><input id="amount" inputmode="numeric" placeholder="For example 100000"><button id="pay">Pay</button></section>
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The other side, RecoverAI demo</title>
+<link rel="icon" href="/other-side/icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/other-side/style.css"><!-- the same file as the website: src/styles.css -->
+<style>
+.hero{min-height:0;padding:30px 32px;gap:16px}.hero .tag{background:#ffffffb3}
+.desk{display:grid;grid-template-columns:290px minmax(0,1fr) 380px;gap:8px;align-items:start}
+.panel{margin:0}.panel h2{margin:0 0 14px}
+.cases{list-style:none;margin:0 -12px -10px;padding:0;display:grid;gap:2px}
+.cases button{width:100%;text-align:left;background:none;border:0;border-radius:16px;padding:12px;display:grid;gap:3px;transition:background .15s}
+.cases button:hover{background:var(--bg)}.cases button[aria-pressed=true]{background:var(--them-soft)}
+.cases b{font-weight:600;font-size:16px}.cases .row{display:flex;justify-content:space-between;align-items:center;gap:8px}.cases .tag{background:var(--bg)}.cases .tag.wait{background:var(--wait-soft)}.cases .tag.good{background:var(--good-soft)}
+.cases button[aria-pressed=true] .tag:not(.wait):not(.good){background:#ffffffa6}
+.talk-top{display:flex;justify-content:space-between;gap:16px;align-items:end;flex-wrap:wrap;margin-bottom:20px}.talk-top h2{font-size:25px;font-weight:550;letter-spacing:-.02em;margin:0}.talk-top p{margin:0}
+.owed{text-align:right}.owed b{display:block;font-size:25px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.talk{list-style:none;margin:0;padding:0;display:grid;gap:18px}
+.talk li{max-width:92%}.talk .ours{justify-self:end}.talk .meta{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap;margin:0 0 6px;font-size:13px;color:var(--muted)}.talk .meta b{color:var(--ink);font-size:14px}.talk .ours .meta{justify-content:flex-end}
+.talk .page{min-height:0;padding:20px 22px;font-size:13.5px}.talk .ours .page{background:var(--them-soft);border-color:transparent;color:var(--them-ink);font:15px/1.55 var(--font)}
+.talk li.new{animation:come .4s cubic-bezier(.2,.8,.2,1)}@keyframes come{from{opacity:0;transform:translateY(10px)}}
+.answer{position:sticky;top:84px}.answer .tabs{margin:0 0 6px}.answer .tabs button{flex:1}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.quick button{border:0;background:var(--bg);border-radius:99px;padding:6px 13px;font-size:13px}.quick button:hover{background:var(--accent-soft)}
+.money{position:relative}.money span{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)}.money .field{padding-left:32px;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
+.answer .btn.main{width:100%;justify-content:center;margin-top:16px}.answer form>p{margin:6px 0 0}
+#msg{margin:0 0 8px}#msg:empty{display:none}.empty{text-align:center;padding:48px 26px}.empty p{max-width:36em;margin:0 auto}
+[hidden]{display:none!important}
+@media(max-width:1100px){.desk{grid-template-columns:260px minmax(0,1fr)}.answer{grid-column:1/-1;position:static}}
+@media(max-width:820px){.desk{grid-template-columns:minmax(0,1fr)}.hero{padding:24px}.panel{padding:20px 18px}.talk li{max-width:100%}.owed{text-align:left}.cases{max-height:290px;overflow:auto}.top .who-name{display:block}.who .btn{display:none}}
+@media(prefers-reduced-motion:reduce){.talk li.new{animation:none}}
+</style>
+</head>
+<body>
+<header class="top"><div class="top-in"><span class="brand">The other side</span><span class="tag">Demo page</span>
+  <div class="who"><span class="face" id="face" aria-hidden="true">OS</span><span class="who-name"><b id="me">The other driver's insurer</b><span>You play this company</span></span><a class="btn" id="back" href="http://localhost:5173">Open RecoverAI</a></div></div></header>
+<main>
+  <section class="hero"><h1 class="big">A letter from RecoverAI is on your desk. <span>Read it, then answer, offer less, or pay.</span></h1></section>
+  <div id="msg" role="status"></div>
+  <section class="panel empty" id="empty"><h2 id="empty-title">Loading</h2><p class="muted" id="empty-text"></p></section>
+  <div class="desk" id="desk" hidden>
+    <section class="panel" aria-label="Your cases"><h2>Your cases</h2><ul class="cases" id="cases"></ul></section>
+    <section class="panel" aria-label="Letters"><div class="talk-top"><div><p class="id muted" id="case"></p><h2 id="name"></h2></div><p class="owed muted"><span id="owed-label"></span><b id="owed"></b></p></div><ol class="talk" id="talk"></ol></section>
+    <section class="panel answer" aria-label="Your answer">
+      <div id="over"><h2>This case is finished</h2><p class="muted" id="over-text"></p></div>
+      <div id="open">
+        <div class="tabs" role="tablist"><button role="tab" data-tab="reply">Reply</button><button role="tab" data-tab="offer">Offer less</button><button role="tab" data-tab="pay">Pay</button></div>
+        <form data-for="reply"><label for="text">Your letter</label><textarea id="text" rows="6">We do not agree that our driver was at fault.</textarea>
+          <div class="quick" aria-label="Ready sentences"><button type="button">We do not agree that our driver was at fault.</button><button type="button">Please send us the police report.</button><button type="button">We agree and will pay soon.</button></div>
+          <button class="btn main">Send reply</button></form>
+        <form data-for="offer"><label for="offer">We offer</label><div class="money"><span>₹</span><input class="field" id="offer" inputmode="decimal" autocomplete="off"></div>
+          <p class="muted small">Less than they ask, to end the matter. A person at RecoverAI decides if it is good enough.</p><button class="btn main">Send offer</button></form>
+        <form data-for="pay"><label for="amount">We pay</label><div class="money"><span>₹</span><input class="field" id="amount" inputmode="decimal" autocomplete="off"></div>
+          <div class="quick"><button type="button" id="full">Use the full amount</button></div>
+          <p class="muted small">You can also pay a part. The rest stays open. No real money moves.</p><button class="btn main">Pay</button></form>
+      </div>
+    </section>
+  </div>
+</main>
 <script>
-const $=i=>document.getElementById(i);
-async function send(path,body,ok){const all=document.querySelectorAll('button');all.forEach(b=>b.disabled=true);$('msg').textContent='Sending';try{const r=await fetch('/other-side/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();$('msg').textContent=r.ok?ok:j.error.message}catch{$('msg').textContent='The local API did not answer.'}all.forEach(b=>b.disabled=false)}
-$('reply').onclick=()=>send('reply',{case_id:$('case').value.trim(),text:$('text').value},'Reply sent. The Ask agent is writing an answer.');
-const rupees=i=>{const a=$(i).value.replace(/[,\s]/g,'');if(/^[1-9]\d{0,10}$/.test(a))return a;$('msg').textContent='Enter whole rupees, for example 100000.'};
-$('sendoffer').onclick=()=>{const a=rupees('offer');if(!a)return;
- send('offer',{case_id:$('case').value.trim(),text:'To end this matter we offer Rs '+Number(a).toLocaleString('en-IN')+'.',amount_minor:Number(a+'00')},'Offer sent. The Ask agent is writing an answer.')};
-$('pay').onclick=()=>{const a=rupees('amount');if(!a)return;
- send('payment',{case_id:$('case').value.trim(),bank_reference:'DEMO-'+Date.now(),amount_minor:Number(a+'00')},'Payment sent. The Collect agent is checking it.')};
-let shown='';
-async function load(){try{const j=await(await fetch('/other-side/inbox')).json();const s=JSON.stringify(j);if(s===shown)return;shown=s;const box=$('inbox');box.textContent=j.items.length?'':'No letters yet. Approve the demand letter in RecoverAI first.';
- for(const m of j.items){const h=document.createElement('p'),p=document.createElement('pre');h.textContent=m.case_id+', '+m.type.replace('_',' ')+', '+m.received_at.slice(0,16).replace('T',' ')+' UTC';p.textContent=m.text;box.append(h,p)}}catch{$('inbox').textContent='The local API did not answer.'}}
-load();setInterval(load,3000);
-</script></html>
+// Every text from the API is set with textContent, so a letter can never run as code.
+const $ = (i) => document.getElementById(i);
+const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+const inr = (minor) => '₹' + (minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 ? 2 : 0 });
+const when = (t) => new Date(t).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' UTC';
+const KIND = { send_demand: 'Demand letter', send_reply: 'Their answer', send_reminder: 'Reminder', reply: 'Your reply', offer: 'Your offer', payment: 'Your payment' };
+const STATE = { yours: ['Your turn', 'wait'], theirs: ['Waiting for them', ''], done: ['Finished', 'good'] };
+let cases = [], shown = '', chosen = decodeURIComponent(location.hash.slice(1)), tab = 'reply', seen = null;
+const current = () => cases.find((c) => c.case_id === chosen);
+const say = (text, kind = 'ok') => { $('msg').className = text ? kind : ''; $('msg').textContent = text; if (text) $('msg').scrollIntoView?.({ block: 'nearest' }); };
+
+function drawTab() {
+  document.querySelectorAll('[data-tab]').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === tab));
+  document.querySelectorAll('[data-for]').forEach((f) => { f.hidden = f.dataset.for !== tab; });
+}
+function choose(id) { chosen = id; history.replaceState(null, '', '#' + id); $('offer').value = $('amount').value = ''; say(''); seen = null; draw(); }
+
+function draw() {
+  $('empty').hidden = cases.length > 0; $('desk').hidden = !cases.length;
+  if (!cases.length) { $('empty-title').textContent = 'No letters yet'; $('empty-text').textContent = 'Approve a demand letter in RecoverAI first. It appears here by itself.'; return; }
+  if (!current()) chosen = cases[0].case_id;
+  const c = current(), who = c.insurer || c.name;
+  $('cases').replaceChildren(...cases.map((x) => {
+    const li = make('li'), b = make('button'), row = make('span', 'row');
+    b.type = 'button'; b.setAttribute('aria-pressed', x.case_id === chosen); b.onclick = () => choose(x.case_id);
+    row.append(make('span', 'id muted', x.case_id), make('span', 'tag ' + STATE[x.state][1], STATE[x.state][0]));
+    b.append(row, make('b', '', x.name)); li.append(b); return li;
+  }));
+  $('me').textContent = who; $('face').textContent = who.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+  $('case').textContent = c.case_id; $('name').textContent = c.name;
+  $('owed-label').textContent = c.state === 'done' ? 'Paid' : c.talk.some((m) => m.kind === 'payment') ? 'Still to pay' : 'They ask for'; $('owed').textContent = inr(c.state === 'done' ? c.paid_minor : c.open_minor);
+  $('talk').replaceChildren(...c.talk.map((m, i) => {
+    const li = make('li', (m.from === 'us' ? 'ours' : '') + (seen !== null && i >= seen ? ' new' : '')), meta = make('p', 'meta');
+    meta.append(make('b', '', KIND[m.kind] ?? 'Letter'), make('span', '', when(m.at))); li.append(meta, make('div', 'page', m.kind === 'payment' ? 'We paid ' + inr(m.amount_minor) + '.' : m.text)); return li;
+  }));
+  seen = c.talk.length;
+  $('open').hidden = c.state === 'done'; $('over').hidden = c.state !== 'done';
+  $('over-text').textContent = c.paid_minor ? 'You paid ' + inr(c.paid_minor) + '. There is nothing left to do.' : 'RecoverAI closed this case. There is nothing left to do.';
+  drawTab();
+}
+
+async function load() {
+  try {
+    const j = await (await fetch('/other-side/inbox')).json(), s = JSON.stringify(j.cases);
+    if (s !== shown) { shown = s; cases = j.cases; draw(); }
+  } catch { if (!cases.length) { $('empty-title').textContent = 'The local API did not answer'; $('empty-text').textContent = 'Check that it is running. This page tries again by itself.'; } }
+}
+async function send(path, body, done) {
+  const all = document.querySelectorAll('form .btn'); all.forEach((b) => { b.disabled = true; }); say('Sending', 'notice');
+  try {
+    const r = await fetch('/other-side/' + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ case_id: chosen, ...body }) }), j = await r.json();
+    if (r.ok) { $('offer').value = $('amount').value = ''; await load(); say(done); } else say(j.error.message, 'error');
+  } catch { say('The local API did not answer.', 'error'); }
+  all.forEach((b) => { b.disabled = false; });
+}
+/** Rupees as typed, for example 1,45,000 or 500.50, to paise. The digits are only put together, never calculated. */
+function paise(id) {
+  const m = /^([1-9]\d{0,10})(?:\.(\d{2}))?$/.exec($(id).value.replace(/[,\s₹]/g, ''));
+  if (!m) { say('Enter an amount in rupees, for example 100000.', 'error'); $(id).focus(); return null; }
+  return Number(m[1] + (m[2] ?? '00'));
+}
+const SEND = {
+  reply: () => ($('text').value.trim() ? send('reply', { text: $('text').value }, 'Reply sent. The Ask agent is writing an answer.') : say('Write something first.', 'error')),
+  offer: () => { const a = paise('offer'); if (a) send('offer', { text: 'To end this matter we offer Rs ' + inr(a).slice(1) + '.', amount_minor: a }, 'Offer sent. The Ask agent is writing an answer.'); },
+  pay: () => { const a = paise('amount'); if (a) send('payment', { bank_reference: 'DEMO-' + Date.now(), amount_minor: a }, 'Payment sent. The Collect agent is checking it.'); },
+};
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { tab = b.dataset.tab; drawTab(); }; });
+document.querySelectorAll('[data-for]').forEach((f) => { f.onsubmit = (e) => { e.preventDefault(); SEND[f.dataset.for](); }; });
+document.querySelectorAll('[data-for=reply] .quick button').forEach((b) => { b.onclick = () => { $('text').value = b.textContent; $('text').focus(); }; });
+$('full').onclick = () => { $('amount').value = inr(current().open_minor).slice(1); $('amount').focus(); };
+addEventListener('hashchange', () => choose(decodeURIComponent(location.hash.slice(1))));
+load(); setInterval(load, 3000);
+</script>
+</body>
+</html>

@@ -73,6 +73,9 @@ export interface ValuationLine {
 /** Before the fault split is approved, only the lines up to 'loss' are present and fault_pct is null. */
 export interface Valuation { case_id: string; currency: 'INR'; fault_pct: number | null; probability_pct: number | null; lines: ValuationLine[] }
 
+/** POST /proposals/{id}/letter-check: fixed checks on the text as it is typed now. `must` stops an approval, also in the API. `fixed` is the same letter without the easy mistakes. */
+export interface LetterCheck { items: { level: 'must' | 'look'; title: string; help: string; quote: string | null; easy: boolean }[]; fixed: string | null }
+
 export interface ReadDocument { id: string; type: string }
 /** GET /cases/{id}/activity: what the agents are doing and did, oldest run first. */
 export interface AgentRun { agent: Agent; proposal_id: string; status: 'ready' | 'needs_review' | 'blocked'; started_at: string; finished_at: string; documents: ReadDocument[] }

@@ -78,6 +78,8 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
   };
 
   const changed = (text: string) => { decided(text); extrasAgain(); };
+  // Only the newest suggestion can be tried again, and only while nobody works on it.
+  const retry = current && current.id === proposals.at(-1)?.id && !over && !running ? decided : undefined;
   const hurt = extras?.injury || insights?.cautions?.some((x) => x.key === 'injury');
 
   return <>{back}
@@ -100,7 +102,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     <div className="tab-in" hidden={tab !== 'decision'}>
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
-        {current?.output.status === 'blocked' ? <BlockedCard proposal={current} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
+        {current?.output.status === 'blocked' ? <BlockedCard key={current.id} proposal={current} onAgain={retry} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} onAgain={retry} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
           : <section className="panel"><h2>No suggestions yet</h2><p className="muted">No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></section>}
       </div>
       {proposals.length > 1 && <details className="panel all"><summary>All {proposals.length} suggestions</summary><Table head={['Agent', 'Suggestion', 'State', '']}>

@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, Approval, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, Court, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, MyDay, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, Approval, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, Court, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Trick, User, Valuation, WhatIf } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
@@ -71,6 +71,8 @@ export const api = {
   activity: (c: string) => optional(get<Activity>(`/cases/${id(c)}/activity`)),
   insights: (c: string) => optional(get<Insights>(`/cases/${id(c)}/insights`)),
   myDay: () => optional(get<MyDay>('/my-day')),
+  checkLetter: (p: string, text: string) => optional(post<LetterCheck>(`/proposals/${id(p)}/letter-check`, { text })),
+  tryAgain: (c: string, proposal_id: string, how: 'agent' | 'plain') => post<object>(`/cases/${id(c)}/try-again`, { proposal_id, how }),
   papers: (c: string) => optional(get<PaperCheck>(`/cases/${id(c)}/papers`)),
   scores: () => optional(all<CaseScore>('/insights')),
   addDetails: (c: string, body: ClaimDetails) => optional(post<object>(`/cases/${id(c)}/details`, body)),

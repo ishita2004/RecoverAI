@@ -1,26 +1,29 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
 import type { Decision, Evidence, NegotiationProposal, Proposal } from '../api/types';
+import { LetterCheck, useLetterCheck } from './LetterCheck';
+import { canTryAgain, TryAgain } from './TryAgain';
 import { AGENTS, DECISIONS, inr, words } from '../format';
 
 /** What a person has typed but not sent. The case page keeps it while another suggestion is shown. */
 export interface Draft { fault?: number; letter?: string; reason?: string }
-interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean }
+interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean; onAgain?: (message: string) => void }
 
 const DONE: Record<Decision, string> = { approve: 'approved.', change: 'your changed version was approved.', reject: 'rejected.' };
 
 /** A blocked agent may send an empty proposal (Q-O13), so it gets its own simple card. */
-export function BlockedCard({ proposal: p }: { proposal: Proposal }) {
+export function BlockedCard({ proposal: p, onAgain }: { proposal: Proposal; onAgain?: (message: string) => void }) {
   const saved = p.output.proposal as { reason?: string; explanation?: string };
   const why = p.output.conflicts.length ? p.output.conflicts : [saved.reason ?? saved.explanation ?? 'The agent gave no reason.'];
   return <section className="panel" aria-label={`${AGENTS[p.agent]} agent is blocked`}><h2>The {AGENTS[p.agent]} agent could not finish</h2>
-    <p>{p.agent === 'payment' ? 'Finance must look at the last payment. The agents start again when the other side replies or pays.' : 'A person needs to look at this case. Adding a document may help.'}</p>
+    <p>{p.agent === 'payment' ? 'Finance must look at the last payment. The agents start again when the other side replies or pays.' : onAgain ? 'The case waits for you. You can also add a document below: then the agent starts by itself.' : 'A person needs to look at this case. Adding a document may help.'}</p>
     <div className="conflict"><strong>Why it stopped</strong><ul>{why.map((c) => <li key={c}>{c.replace(/^blocked: /, '')}</li>)}</ul></div>
-    <p className="muted id" style={{ margin: 0, fontSize: 12 }}>{p.id}, prompt {p.versions.prompt}, model {p.versions.model}</p></section>;
+    {onAgain && <TryAgain proposal={p} onStarted={onAgain} />}
+    <p className="muted id" style={{ margin: 0, fontSize: 13 }}>{p.id}, prompt {p.versions.prompt}, model {p.versions.model}</p></section>;
 }
 
 /** Shows one agent suggestion with its sources, and records a person's decision. The API decides who is allowed. */
-export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded }: Props) {
+export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded, onAgain }: Props) {
   const out = p.output;
   const open = p.status === 'pending';
   const typed = open ? draft : {};
@@ -30,6 +33,7 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
   useEffect(() => { if (open) Object.assign(draft, { fault, letter, reason }); }, [open, draft, fault, letter, reason]);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const check = useLetterCheck(p.id, letter, open && out.agent === 'negotiation');
 
   // The changed version keeps every other field of the proposal exactly as the agent sent it.
   const changed = out.agent === 'liability' && fault !== out.proposal.third_party_fault_pct ? { ...out.proposal, third_party_fault_pct: fault }
@@ -73,28 +77,32 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
       <label htmlFor="fault">Other side's share: {fault}%</label>
       <input id="fault" type="range" min={0} max={100} value={fault} onChange={(e) => setFault(Number(e.target.value))} /></>}
 
-    {out.agent === 'negotiation' && <Letter proposal={out.proposal} to={names[out.proposal.recipient] ?? out.proposal.recipient} letter={letter} setLetter={setLetter} open={open} />}
+    {out.agent === 'negotiation' && <Letter proposal={out.proposal} to={names[out.proposal.recipient] ?? out.proposal.recipient} letter={letter} setLetter={setLetter} plain={p.versions.prompt.startsWith('plain-letter')} open={open}>
+      {check.result && <LetterCheck result={check.result} checking={check.checking} onFix={setLetter} />}</Letter>}
 
     {open ? <>
       <label htmlFor="reason">Reason</label>
       <textarea id="reason" rows={2} value={reason} placeholder={reasonNeeded ? 'Needed here. Write what made you decide.' : 'Needed if you change or reject'} onChange={(e) => setReason(e.target.value)} />
       {error && <div className="error" role="alert">{error}</div>}
       <div className="btns" style={{ marginTop: 14 }}>
-        <button className="btn main" disabled={busy} onClick={() => decide(changed ? 'change' : 'approve')}>{approveText}</button>
+        <button className="btn main" disabled={busy || check.stop} title={check.stop ? 'Fix the letter first' : undefined} onClick={() => decide(changed ? 'change' : 'approve')}>{approveText}</button>
         <button className="btn no" disabled={busy} onClick={() => decide('reject')}>Reject</button>
       </div></> : p.status !== 'not_required' && <p><span className={`tag ${p.status === 'rejected' ? 'bad' : 'good'}`}>{words(p.status)}</span>{p.status === 'rejected' && ' The case now waits for something new, such as another document or a reply.'}</p>}
-    <p className="muted id" style={{ margin: '16px 0 0', fontSize: 12 }}>{p.id}, prompt {p.versions.prompt}, model {p.versions.model}</p>
+    {onAgain && canTryAgain(p) && <TryAgain proposal={p} onStarted={onAgain} />}
+    <p className="muted id" style={{ margin: '16px 0 0', fontSize: 13 }}>{p.id}, prompt {p.versions.prompt}, model {p.versions.model}</p>
   </section>;
 }
 
-function Letter({ proposal, to, letter, setLetter, open }: { proposal: NegotiationProposal; to: string; letter: string; setLetter: (s: string) => void; open: boolean }) {
+function Letter({ proposal, to, letter, setLetter, open, plain, children }: { proposal: NegotiationProposal; to: string; letter: string; setLetter: (s: string) => void; open: boolean; plain: boolean; children: ReactNode }) {
   const edited = letter !== proposal.letter_text;
   return <>
+    {plain && open && <p className="notice">This letter was made without AI. It lists every fact you approved, so take out what you do not want to send.</p>}
     <dl className="facts" style={{ gridTemplateColumns: '1fr 1fr' }}>
       <div><dt>Amount</dt><dd>{inr(proposal.amount_minor)}</dd></div><div><dt>To</dt><dd>{to}</dd></div></dl>
     <p className="muted small" style={{ marginTop: 10 }}>{proposal.kind === 'settlement' ? 'The amount is the offer of the other side' : 'The amount comes from the fixed rules'} and cannot be edited. If you edit the letter, keep the same amount in the text. Attached: {proposal.attachment_ids.join(', ') || 'nothing'}.</p>
     <label htmlFor="letter">Letter</label>
     <textarea id="letter" rows={12} value={letter} readOnly={!open} onChange={(e) => setLetter(e.target.value)} />
+    {children}
     {edited && <><p className="notice" style={{ marginTop: 10 }}>You edited this letter. Your approval will cover the new wording. <button className="link" onClick={() => setLetter(proposal.letter_text)}>Undo my edits</button></p>
       <div className="compare"><div><strong>Original</strong><div className="page">{proposal.letter_text}</div></div><div><strong>Yours</strong><div className="page">{letter}</div></div></div></>}
   </>;

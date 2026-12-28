@@ -65,6 +65,8 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[]): Line | null
     case 'details_added': return line(d.other_side ? `Named the other side: ${d.other_side}` : 'Added details about the other side', null, { note: [d.same_company === 'yes' && 'Also insured with us.', d.injury === 'yes' && 'Someone was hurt.'].filter(Boolean).join(' ') || undefined });
     case 'offer_received': return line(`Offered ${money(d.amount_minor)} to end the matter`, 'reply', { figure: money(d.amount_minor) });
     case 'offer_chosen': return line(`Asked for a settlement letter for ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
+    case 'agent_asked_again': return line(`Asked the ${AGENTS[d.agent as Agent] ?? ''} agent to try again`, null);
+    case 'plain_letter_asked': return line('Asked for a plain letter, made without AI', null);
     case 'injury_added': return line(`Entered ${money(d.amount_minor)} paid for an injury, kept apart from this claim`, null);
     case 'injury_decided': return line(d.decision === 'follow_up' ? 'Injury money: follow it up as its own case' : 'Injury money: leave it out', null, { note: d.reason ? `“${d.reason}”` : undefined, decision: true });
     case 'document_added': return line('', e.actor === 'other_side' ? 'reply' : null, { docs: [words(String(d.type ?? 'document')).toLowerCase()] });

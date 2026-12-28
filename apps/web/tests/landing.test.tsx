@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { App } from '../src/App';
+import { Landing } from '../src/pages/Landing';
 import { makeRoad, roadAt } from '../src/road';
 
 afterEach(() => { cleanup(); sessionStorage.clear(); window.location.hash = ''; });
@@ -43,4 +44,18 @@ test('every agent explains itself, and the arrow keys go from part to part', () 
   fireEvent.keyDown(window, { key: 'ArrowRight', altKey: true }); // The browser's own shortcut stays.
   expect(scroll).toHaveBeenCalledTimes(3);
   scroll.mockRestore();
+});
+
+test('the road follows the agents when something above them moves them down', () => {
+  let down = 0, changed = () => {};
+  vi.stubGlobal('ResizeObserver', class { constructor(f: () => void) { changed = f; } observe() {} disconnect() {} });
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(6000);
+  vi.spyOn(HTMLElement.prototype, 'offsetTop', 'get').mockImplementation(() => 1000 + down);
+  const { container } = render(<Landing start={{ text: 'Sign in', path: 'sign-in' }} />);
+  const light = () => container.querySelector('.lp-light')!.getAttribute('transform');
+  expect(light()).toContain(' 4000)');
+  down = 336;
+  act(() => changed());
+  expect(light()).toContain(' 4336)');
+  vi.restoreAllMocks(); vi.unstubAllGlobals();
 });

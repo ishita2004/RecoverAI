@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { api } from '../api/client';
 import type { CheatResult, CheatTarget, CheatTry, Trick } from '../api/types';
 import '../wow.css';
+import { Drawing } from '../components/Drawing';
 import { Icon, type IconName } from '../components/icons';
 import { Status } from '../components/ui';
 import { inr, toMinor, words } from '../format';
@@ -68,6 +69,6 @@ function Attack({ trick, target }: { trick: Trick; target: CheatTarget }) {
       {problem && <div className="error" role="alert">{problem}</div>}</form>
     <section className="panel guards" aria-live="polite"><h2>{result ? result.headline : 'What the guards say'}</h2>
       {result ? <ol>{result.guards.map((g, i) => <li key={g.name} className={g.stopped ? 'stopped' : ''} style={{ animationDelay: `${i * 0.35}s` }}><span className="guard-icon"><Icon name={g.stopped ? 'lock' : 'eligibility'} size={24} /></span><div><b>{g.name}<span>{g.stopped ? 'Stopped it' : 'Nothing to stop'}</span></b><p>{g.detail}</p></div></li>)}</ol>
-        : <p className="muted">Send your trick to see which guard stops it, and why.</p>}</section>
+        : <><p className="muted">Send your trick to see which guard stops it, and why.</p><Drawing of="vault" className="guards-wait" label="A closed vault door" /></>}</section>
   </div>;
 }

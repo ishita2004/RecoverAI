@@ -113,7 +113,7 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
     : ended ? ['The replay has ended', `Recorded times: ${runs.map((r) => `${AGENTS[r.agent]} ${took(r)}`).join(', ')}.`]
       : live ? [`${AGENTS[live.agent]} is working now`, 'You can stay on this page. It updates by itself.']
         : needs ? [`${AGENTS[needs.agent]} is done. Now a person decides.`, needs.p?.decision_type ? `Next: ${DECISIONS[needs.p.decision_type].replace(/^./, (x) => x.toLowerCase())}` : '']
-          : blocked ? [`${AGENTS[blocked.agent]} needs help from a person`, blocked.agent === 'payment' ? 'Finance must look at the last payment. The agents start again when the other side replies or pays.' : 'Look at the reason below. Adding a document may help.']
+          : blocked ? [`${AGENTS[blocked.agent]} needs help from a person`, blocked.agent === 'payment' ? 'Finance must look at the last payment. The agents start again when the other side replies or pays.' : 'Look at the reason below. You can try again there.']
             : c.stage === 'closed' ? ['This case is closed', c.recovered_minor ? `${inr(c.recovered_minor)} was recovered.` : '']
               : c.stage === 'stopped' ? ['This case has stopped', 'No agent will work on it.']
                 : c.stage === 'negotiate' && sent ? ['Waiting for the other side', 'The agents start again when they reply or pay.']

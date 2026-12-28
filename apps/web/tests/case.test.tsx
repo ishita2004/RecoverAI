@@ -232,3 +232,40 @@ test('story: one event, and money that has no event of its own', () => {
   expect(screen.getByText('₹75,000 arrived')).toBeTruthy();
   expect(screen.getByRole('heading', { name: 'Case closed' })).toBeTruthy();
 });
+
+test('a letter with a mistake cannot be approved until it is fixed', async () => {
+  serve(caseWith({ stage: 'demand' }), [made('negotiation', 'pending')], null);
+  const check = vi.spyOn(api, 'checkLetter').mockImplementation(async (_p, text) => (text.includes('Dear') ? { items: [], fixed: null }
+    : { items: [{ level: 'must', title: 'A space was never filled in', help: 'Our name goes here.', quote: '[Name]', easy: true }], fixed: 'Dear Sir or Madam, please pay.' }));
+  render(<CasePage id="C-1" />);
+  expect(await screen.findByText('Fix 1 thing before you approve')).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Approve letter' }) as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', { name: 'Reject' }) as HTMLButtonElement).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Fix the easy ones for me' }));
+  expect((screen.getByLabelText('Letter') as HTMLTextAreaElement).value).toBe('Dear Sir or Madam, please pay.');
+  expect(await screen.findByText('The letter check found no mistakes')).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Approve edited letter' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(check).toHaveBeenLastCalledWith('P-negotiation', 'Dear Sir or Madam, please pay.');
+});
+
+test('a blocked agent can try again, and only a letter can be made without AI', async () => {
+  const stuck = { status: 'blocked', proposal: {}, conflicts: ['blocked: wrong paper'] };
+  serve(caseWith({ stage: 'negotiate' }), [made('negotiation', 'not_required', stuck)], null);
+  const start = vi.spyOn(api, 'tryAgain').mockRejectedValueOnce(new Error('The agent is already working on it.')).mockResolvedValue({});
+  render(<CasePage id="C-1" />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+  expect(await screen.findByText('The agent is already working on it.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Make a plain letter without AI' }));
+  expect(await screen.findByText(/The plain letter is being made/)).toBeTruthy();
+  expect(start.mock.calls).toEqual([['C-1', 'P-negotiation', 'agent'], ['C-1', 'P-negotiation', 'plain']]);
+  cleanup();
+  serve(caseWith({ stage: 'check' }), [made('eligibility', 'not_required', stuck)], null);
+  render(<CasePage id="C-1" />);
+  expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /without AI/ })).toBeNull();
+  cleanup();
+  serve(caseWith({ stage: 'closed' }), [made('negotiation', 'not_required', stuck)], null);
+  render(<CasePage id="C-1" />);
+  await screen.findByText('wrong paper');
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});

@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Drawing } from '../components/Drawing';
 import { Icon, type IconName } from '../components/icons';
 import { Vehicle } from '../components/Replay';
 import { go } from '../hooks';
@@ -62,15 +63,16 @@ function Journey() {
   const box = useRef<HTMLElement>(null), car = useRef<SVGGElement>(null), trail = useRef<SVGPathElement>(null), problem = useRef<HTMLParagraphElement>(null);
   const [size, setSize] = useState({ width: 1240, height: 6000, stops: STOPS.map((_, i) => 1700 + i * 760) });
   const [passed, setPassed] = useState(() => (calm() ? STOPS.length : 0));
-  const small = size.width < 820;
+  const small = window.innerWidth <= 820; // The same width as in landing.css.
   const places = size.stops.map((y, i) => ({ x: small ? 34 + (i % 2) * 12 : size.width * (i % 2 ? 0.76 : 0.24), y }));
-  const road: RoadPoint[] = makeRoad(places, -90, size.height + 90), line = roadLine(road), wide = small ? 42 : 122;
+  const road: RoadPoint[] = makeRoad(places, -90, size.height + 90), line = roadLine(road), wide = small ? 42 : size.width < 1000 ? 96 : 122;
 
   useLayoutEffect(() => {
     const el = box.current!;
     const measure = () => {
       const stops = [...el.querySelectorAll<HTMLElement>('.lp-stop')].map((s) => s.offsetTop + s.offsetHeight / 2);
-      if (el.offsetHeight) setSize((was) => (was.width === el.offsetWidth && was.height === el.offsetHeight ? was : { width: el.offsetWidth, height: el.offsetHeight, stops }));
+      const width = el.offsetWidth, height = el.offsetHeight; // Read together with the stops, so the road never mixes old and new places.
+      if (height) setSize((was) => (was.width === width && was.height === height && String(was.stops) === String(stops) ? was : { width, height, stops }));
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
@@ -110,7 +112,7 @@ function Journey() {
       <path ref={trail} d={line} fill="none" stroke="#7fe0c4" strokeWidth={small ? 5 : 9} strokeLinecap="round" strokeDasharray="0 99999" />
       {places.map((p, i) => <g key={i} className={`lp-light ${i < passed ? 'go' : ''}`} transform={`translate(${p.x + (small ? 0 : i % 2 ? 1 : -1) * (wide / 2 + 34)} ${p.y}) scale(${small ? 0 : 1.15})`}><rect x="-14" y="-36" width="28" height="72" rx="14" fill="#13211d" /><circle className="r" cy="-20" r="8" /><circle cy="0" r="8" fill="#ffffff2e" /><circle className="g" cy="20" r="8" /></g>)}
       <g ref={car}><path d="M44 -14L168 -46V46L44 14z" fill="url(#lp-beam)" /><Vehicle shape="car" tone="ours" pose={[0, 0, 0]} /></g></svg>
-    <div className="lp-intro" data-part><h2>The problem</h2><p className="lp-problem" ref={problem}>{PROBLEM.map((w, i) => <span key={i}>{w} </span>)}</p></div>
+    <div className="lp-intro" data-part><h2>The problem</h2><p className="lp-problem" ref={problem}>{PROBLEM.map((w, i) => <span key={i}>{w} </span>)}</p><Drawing of="loupe" className="lp-clue" label="A magnifying glass over a long page" /></div>
     <div className="lp-intro" data-part><h2>Meet the six agents.</h2><p>They work one after the other. Each agent does one job, and then the claim moves on. Scroll to drive, or press the right arrow key.</p></div>
     <ol>{STOPS.map((s, i) => <li key={s.name} className={`lp-stop ${i < passed ? 'in' : ''}`} data-part><div>
       <h3><span className="lp-chip"><Icon name={s.icon} size={26} /></span>{s.name}</h3><p className="lp-asks">{s.asks}</p><p className="lp-says">{s.does}</p>

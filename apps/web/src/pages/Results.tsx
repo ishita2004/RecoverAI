@@ -3,7 +3,7 @@ import { api, usingMock } from '../api/client';
 import type { PortfolioMetrics } from '../api/types';
 import { Bars, Dots, Meter, TableView, Tip } from '../components/charts';
 import { Status } from '../components/ui';
-import { DECISIONS, inr, stepName, words } from '../format';
+import { DECISIONS, day, inr, stepName, words } from '../format';
 import { useLoad } from '../hooks';
 
 type Row<K extends 'recovered_by_month' | 'open_by_stage' | 'deadlines' | 'waiting'> = PortfolioMetrics[K][number];
@@ -29,7 +29,7 @@ export function Results() {
 
   return <>
     <div className="ch-head"><div><h1>Results</h1><p className="muted small">{usingMock ? 'Sample figures.' : 'How the recovery work is going.'}</p></div>
-      {typeof data.as_of === 'string' && <p className="muted small">As of <span className="id">{data.as_of.slice(0, 10)}</span></p>}</div>
+      {typeof data.as_of === 'string' && <p className="muted small">As of {day(data.as_of)}</p>}</div>
     {nothing && <p className="panel">The API did not return any figures that this page knows.</p>}
 
     {(recovered !== null || months.length > 0) && <section className="glow ch-lead">
@@ -64,10 +64,10 @@ function Deadlines({ rows }: { rows: Row<'deadlines'>[] }) {
       <p className="muted small">Select a case to open it. A longer bar means more time left.</p>
       <ul className="ch-due">{rows.map((d) => { const [kind, big, small] = about(d); return <li key={d.case_id}><a href={`#/cases/${encodeURIComponent(d.case_id)}`} className={kind}>
         <span className="ch-days"><b>{big}</b> {small}</span>
-        <span className="ch-case"><span className="id">{d.case_id}</span> {d.limitation_date && <span className="id muted">{d.limitation_date}</span>}</span>
+        <span className="ch-case"><span className="id">{d.case_id}</span> {d.limitation_date && <span className="muted">{day(d.limitation_date)}</span>}</span>
         <span className="ch-open">{inr(num(d.recoverable_minor))}</span>
         {(num(d.days_left) ?? 0) > 0 && <Meter value={d.days_left!} max={longest} />}</a></li>; })}</ul>
-      <TableView head={['Case', 'Time limit', 'Time', 'Meaning', '#Still open']} rows={rows.map((d) => { const [, big, small] = about(d); return [<span className="id">{d.case_id}</span>, <span className="id">{d.limitation_date ?? 'Not known'}</span>, big, small, inr(num(d.recoverable_minor))]; })} /></>}
+      <TableView head={['Case', 'Time limit', 'Time', 'Meaning', '#Still open']} rows={rows.map((d) => { const [, big, small] = about(d); return [<span className="id">{d.case_id}</span>, d.limitation_date ? day(d.limitation_date) : 'Not known', big, small, inr(num(d.recoverable_minor))]; })} /></>}
   </section>;
 }
 

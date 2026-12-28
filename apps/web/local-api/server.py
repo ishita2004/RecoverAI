@@ -31,6 +31,7 @@ import os
 import re
 import secrets
 import socket
+import time
 import sys
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
@@ -84,6 +85,7 @@ import desk  # noqa: E402
 import finder  # noqa: E402
 import history  # noqa: E402
 import insights  # noqa: E402
+import letters  # noqa: E402
 import login  # noqa: E402
 import replay  # noqa: E402
 import reporting  # noqa: E402
@@ -116,6 +118,7 @@ USERS = {u.id: u for u in (User(f"U-{i}", f"{name.split()[0].lower()}@example.co
 # ------------------------------------------------------------------ the agents' model
 
 _current_case: contextvars.ContextVar[str] = contextvars.ContextVar("current_case", default="")
+_refused: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar("refused", default=())  # why a person asks the agent again
 _current_run: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("current_run", default=None)
 
 
@@ -183,6 +186,8 @@ class ModelForCase:
 
     async def complete_json(self, prompt_id: str, system: str, user: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
         client = self._choose()
+        if client is self.connected and (why := _refused.get()):
+            user += "\n\n## Your last answer was not used\n" + "\n".join(f"- {w}" for w in why) + "\nGive a new, complete answer without this problem. Every other rule stays the same."
         return await (client.complete_json(prompt_id, system, user, schema) if client is self.connected else client.complete_json(prompt_id, system, user))
 
 
@@ -212,15 +217,23 @@ def _documents_read(agent: str, data: dict[str, Any]) -> list[dict[str, str]]:
 
 async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, Any]:
     """Also notes who is working now. _save_full_proposal, called next in the same task, notes the end."""
-    case_id = data["case_id"]
+    case_id, case_file = data["case_id"], data["case_file"]
     run = {"agent": agent, "started_at": datetime.now(UTC).isoformat(), "documents": _documents_read(agent, data)}
     _current_case.set(case_id)
     _current_run.set(run)
     X.running[case_id] = run
+    again = X.again.pop(case_id, {})
+    why = list(again.get("why", ()))
+    if any("which is not the reply" in w for w in why):  # a small model repeats this mistake unless it hears which paper is the right one
+        why.append(f'In every item of disputed_points, document_id must be "{case_file.get("reply_document_id")}": that is the reply. The other papers only prove our own facts.')
+    _refused.set(tuple(why))
+    run["about"] = case_file.get("reply_document_id") if agent == "negotiation" else case_file.get("incoming_payment_id")
     if agent == "negotiation" and (offer := _offer(case_id, "chosen")):
         # Role D's workflow always asks for a reply. A person chose the offer, so the agent writes a settlement letter for that amount.
         data["task"], data["rule_results"]["settlement_minor"] = "settlement", offer["amount_minor"]
     try:
+        if agent == "negotiation" and again.get("how") == "plain" and not letters.why_not_plain(case_file):
+            return letters.plain(data)
         output = await _run_agent(agent, data)
         return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else output
     finally:  # also when the agent fails or is stopped
@@ -260,6 +273,8 @@ class Extra:
         self.disk: saving.Files | None = None             # None until everything is ready to be saved
         self.action_log: Any = None
         self.running: dict[str, dict[str, Any]] = {}      # case_id -> the agent run going on now
+        self.waking: Any = None
+        self.again: dict[str, dict[str, Any]] = {}        # case_id -> a person asked for a new try that has not started yet
         self.runs: dict[str, list[dict[str, Any]]] = {}   # case_id -> finished agent runs, oldest first
         self.counted: set[str] = set()                    # payments that are part of recovered_minor
         self.started: set[str] = set()                    # cases whose workflow is running
@@ -307,7 +322,7 @@ def _save_full_proposal(case_id: str, agent: str, decision_type: str | None, out
     X.outputs[pid] = copy.deepcopy(output)
     if run := _current_run.get():
         X.runs.setdefault(case_id, []).append({"agent": agent, "proposal_id": pid, "status": output["status"], "started_at": run["started_at"],
-                                               "finished_at": datetime.now(UTC).isoformat(), "documents": run["documents"]})
+                                               "finished_at": datetime.now(UTC).isoformat(), "documents": run["documents"], "about": run.get("about")})
     proposal = output["proposal"]
     case_file = STORE._cases[case_id]
     if agent == "payment" and proposal:
@@ -723,7 +738,7 @@ async def activity(case_id: str, _: User = Depends(signed_in)):
     _case_file(case_id)
     running = X.running.get(case_id)
     return {"running": {**running, "started_at": _z(running["started_at"])} if running else None,
-            "runs": [{**r, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])]}
+            "runs": [{**{k: v for k, v in r.items() if k != "about"}, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])]}
 
 
 async def _insights(case_id: str, user: User) -> dict[str, Any]:
@@ -880,6 +895,7 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     if p["status"] != "pending":
         raise ApiError(409, "conflict", "A decision was already recorded for this suggestion.")
     payload = p["output"]
+    letter = p["agent"] == "negotiation" and body.decision != "reject"
     conflicts = X.outputs[proposal_id]["conflicts"]
     if not may_approve(user.role, user.authority_limit_minor, p["decision_type"], payload.get("amount_minor", 0)):
         raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot decide this. Nothing was changed.")
@@ -895,6 +911,8 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
         if not ok:
             raise ApiError(400, "invalid_request", "Only the fault share or the letter text can be changed.")
         payload = new
+    if letter and (wrong := [i for i in _letter_items(p, payload["letter_text"]) if i["level"] == "must"]):
+        raise ApiError(400, "letter_not_ready", f"The letter is not ready. {wrong[0]['title']}" + (f": “{wrong[0]['quote']}”." if wrong[0]["quote"] else ".") + (f" And {len(wrong) - 1} more." if len(wrong) > 1 else ""))
 
     case_id, now = p["case_id"], datetime.now(UTC)
     STORE.record_decision(proposal_id, body.decision, body.changed_output if body.decision == "change" else None)
@@ -919,6 +937,88 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     STORE.add_event(case_id, user.id, "decision_recorded", {"proposal_id": proposal_id, "decision": body.decision, "reason": body.reason})
     await _signal(case_id, "decision_recorded", {"proposal_id": proposal_id, "approval_id": approval.id, "decision": body.decision})
     return {**approval.__dict__, "expires_at": _z(approval.expires_at.isoformat()), "created_at": _z(now.isoformat())}
+
+
+# ------------------------------------------------------------------ the letter check and a new try (PROPOSED by role A)
+
+def _letter_items(p: dict[str, Any], text: str) -> list[dict[str, Any]]:
+    case_file, letter = STORE.case_file(p["case_id"]), p["output"]
+    return letters.check(text, kind=letter["kind"], amount_minor=letter["amount_minor"], fault_pct=case_file["case"]["third_party_fault_pct"],
+                         documents=case_file["documents"], attached=letter["attachment_ids"])
+
+
+class LetterText(Strict):
+    text: str = Field(max_length=20000)
+
+
+@app.post("/proposals/{proposal_id}/letter-check")
+async def check_letter(proposal_id: str, body: LetterText, _: User = Depends(signed_in)):
+    """Looks at the letter as it is typed now. Nothing is changed. The same check runs again when somebody approves it."""
+    p = _find_proposal(proposal_id)
+    if p["agent"] != "negotiation" or not p["output"]:
+        raise ApiError(409, "conflict", "This suggestion is not a letter.")
+    better = letters.fixed(body.text)
+    return {"items": _letter_items(p, body.text), "fixed": better if better != body.text else None}
+
+
+class TryAgain(Strict):
+    proposal_id: str
+    how: Literal["agent", "plain"]
+
+
+_NOT_THE_ANSWER = re.compile(r"AI model|agent failed", re.IGNORECASE)  # a problem of the connection, not of what the agent wrote
+
+
+def _why_refused(p: dict[str, Any]) -> list[str]:
+    if p["status"] == "rejected":
+        reasons = [a.reason for a in X.records.approvals.values() if a.proposal_id == p["id"]]
+        return [f"A person rejected it and wrote: {r}" for r in reasons]
+    lines = [re.sub(r"^blocked: (attempt \d+: )?", "", c) for c in X.outputs[p["id"]]["conflicts"]]
+    return list(dict.fromkeys(x for x in lines if not _NOT_THE_ANSWER.search(x)))
+
+
+async def _wake_again(case_id: str, asked: dict[str, Any]) -> None:
+    """Role D's workflow misses a signal that comes in the moment an agent stops. If nothing started after 2 seconds, it is woken once more."""
+    await asyncio.sleep(2)
+    if X.again.get(case_id) is asked:
+        await _signal(case_id, "decision_recorded", {"proposal_id": "none", "approval_id": "none", "decision": "none"})
+
+
+@app.post("/cases/{case_id}/try-again", status_code=202)
+async def try_again(case_id: str, body: TryAgain, user: User = Depends(signed_in)):
+    """Wakes a case that waits because an agent was blocked or a person said no. `plain` makes the letter from approved facts, without AI."""
+    case_file = _case_file(case_id)
+    case, p = case_file["case"], next(iter(reversed(case_file["proposals"])), None)
+    if user.role not in ("specialist", "manager", "legal", "finance"):
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
+    if case_id in X.running or time.monotonic() - X.again.get(case_id, {}).get("at", -60) < 20:
+        raise ApiError(409, "conflict", "The agent is already working on it.")
+    blocked = p and X.outputs[p["id"]]["status"] == "blocked"
+    said_no = p and p["status"] == "rejected" and p["decision_type"] in ("fault_split", "demand_issue", "reply_issue")
+    if not p or p["id"] != body.proposal_id or not (blocked or said_no) or case["stage"] in ("closed", "stopped"):
+        raise ApiError(409, "conflict", "This case has moved on, so there is nothing to try again.")
+    if body.how == "plain":
+        if p["agent"] != "negotiation":
+            raise ApiError(400, "invalid_request", "Only a letter can be made without AI.")
+        if why := letters.why_not_plain(case_file):
+            raise ApiError(409, "conflict", why)
+    run = next((r for r in reversed(X.runs.get(case_id, [])) if r["proposal_id"] == p["id"]), {})
+    signal, data = "decision_recorded", {"proposal_id": "none", "approval_id": "none", "decision": "none"}  # as in add_document: any signal wakes the case
+    if p["agent"] == "payment":  # the workflow forgets what it was working on, so it gets the payment or the reply once more
+        signal, data = "payment_received", {"payment_id": run.get("about") or case_file["payments"][-1]["id"]}
+    elif case["stage"] == "negotiate":
+        letter = run.get("about") or next(e["details"]["document_id"] for e in reversed(STORE.events)
+                                          if e["case_id"] == case_id and e["action"] == "document_added" and e["actor"] == "other_side")
+        signal, data = "reply_received", {"document_id": letter}
+    X.again[case_id] = {"at": time.monotonic(), "how": body.how, "why": _why_refused(p)}
+    STORE.add_event(case_id, user.id, "plain_letter_asked" if body.how == "plain" else "agent_asked_again", {"agent": p["agent"], "proposal_id": p["id"]})
+    try:
+        await _signal(case_id, signal, data)
+    except Exception:
+        X.again.pop(case_id, None)
+        raise
+    X.waking = asyncio.create_task(_wake_again(case_id, X.again.get(case_id, {})))  # kept, so it is not thrown away before it ends
+    return {"case_id": case_id}
 
 
 OPEN_STAGES = ("detect", "check", "prove", "value", "demand", "negotiate", "payment")
@@ -1143,6 +1243,44 @@ async def other_side():
                         headers={"X-Frame-Options": "DENY"})
 
 
+WEB = Path(__file__).parents[1]
+SHARED = {"style.css": (WEB / "src/styles.css", "text/css"), "icon.svg": (WEB / "public/icon.svg", "image/svg+xml"),
+          "sans.woff2": (WEB / "public/fonts/sans.woff2", "font/woff2"), "mono.woff2": (WEB / "public/fonts/mono.woff2", "font/woff2")}
+
+
+@app.get("/other-side/{name}.{kind}")
+@app.get("/fonts/{name}.{kind}")
+async def shared_look(name: str, kind: str):
+    """The style, icon and fonts of the website, so the demo page always looks the same. Only these four files."""
+    if not (found := SHARED.get(f"{name}.{kind}")):
+        raise ApiError(404, "not_found", "This file does not exist.")
+    return Response(found[0].read_bytes(), media_type=found[1], headers={"Cache-Control": "no-cache", "X-Content-Type-Options": "nosniff"})
+
+
+def _still_open(case_file: dict[str, Any]) -> int:
+    """What the other side can still pay: the open amount without payments that nobody has checked yet."""
+    waiting = {p["output"].get("payment_id") for p in case_file["proposals"] if p["status"] == "pending" and p["decision_type"] == "payment_mismatch"}
+    unsettled = sum(p["amount_minor"] for p in case_file["payments"] if p["match_status"] == "not_checked" or p["id"] in waiting)
+    return (case_file["case"]["recoverable_minor"] or 0) - unsettled
+
+
+def _other_sides_view(case_id: str, letters_in: list[dict[str, Any]]) -> dict[str, Any]:
+    """One case as the other side sees it: both sides' letters, and the payments. Nothing about our own work."""
+    case_file = STORE.case_file(case_id)
+    case, party = case_file["case"], next((p for p in case_file["parties"] if p["role"] == "third_party"), {})
+    documents, offers = {d["id"]: d for d in case_file["documents"]}, {o.get("document_id"): o for o in case_file["offers"]}
+    talk = [{"from": "them", "kind": x["type"], "text": x["text"], "amount_minor": x["amount_minor"], "at": x["received_at"]} for x in letters_in]
+    for e in STORE.events:
+        if e["case_id"] == case_id and e["action"] == "document_added" and e["actor"] == "other_side" and (d := documents.get(e["details"]["document_id"])):
+            offer = offers.get(d["id"])
+            talk.append({"from": "us", "kind": "offer" if offer else "reply", "text": "\n".join(p["text"] for p in d["pages"]), "amount_minor": offer and offer["amount_minor"], "at": _z(e["created_at"])})
+    talk += [{"from": "us", "kind": "payment", "text": "", "amount_minor": p["amount_minor"], "at": _z(p.get("created_at") or STARTED)} for p in case_file["payments"]]
+    talk.sort(key=lambda m: datetime.fromisoformat(m["at"]))
+    state = "done" if case["stage"] in ("closed", "stopped") else "theirs" if talk[-1]["from"] == "us" else "yours"
+    return {"case_id": case_id, "name": party.get("name") or "The other side", "insurer": party.get("insurer"), "state": state,
+            "open_minor": max(_still_open(case_file), 0), "paid_minor": case["recovered_minor"] or 0, "talk": talk}
+
+
 def _letter_case(message: dict[str, Any]) -> str:
     approval = X.records.approvals[message["unique_key"].split(":")[1]]
     return X.records.proposals[approval.proposal_id].case_id
@@ -1152,7 +1290,13 @@ def _letter_case(message: dict[str, Any]) -> str:
 async def inbox():
     letters = [{"case_id": _letter_case(m), "type": m["action_type"], "text": m["payload"]["letter_text"],
                 "amount_minor": m["payload"]["amount_minor"], "received_at": _z(m["received_at"])} for m in X.systems.mailbox.received]
-    return _page(sorted(letters, key=lambda x: x["received_at"], reverse=True))
+    letters.sort(key=lambda x: x["received_at"], reverse=True)
+    by_case: dict[str, list[dict[str, Any]]] = {}
+    for x in letters:
+        by_case.setdefault(x["case_id"], []).append(x)
+    views = [_other_sides_view(case_id, sent) for case_id, sent in by_case.items()]
+    views.sort(key=lambda v: v["talk"][-1]["at"], reverse=True)
+    return {**_page(letters), "cases": sorted(views, key=lambda v: v["state"] == "done")}  # finished ones last
 
 
 # Same actions as the webhooks, without the secret, so the demo page never holds it.
@@ -1178,12 +1322,9 @@ async def demo_offer(body: OfferIn):
 async def demo_payment(body: PaymentIn):
     # The rules have no answer yet for a payment above the balance (role D), so the demo page refuses it.
     _waiting_for_other_side(body.case_id)
-    f = STORE.case_file(body.case_id)
-    waiting = {p["output"].get("payment_id") for p in f["proposals"] if p["status"] == "pending" and p["decision_type"] == "payment_mismatch"}
-    unsettled = sum(p["amount_minor"] for p in f["payments"] if p["match_status"] == "not_checked" or p["id"] in waiting)
-    room = (f["case"]["recoverable_minor"] or 0) - unsettled
+    room = _still_open(STORE.case_file(body.case_id))
     if body.amount_minor > room:
-        raise ApiError(409, "conflict", f"This is too much. Only Rs {room // 100:,} is still open on this case.")
+        raise ApiError(409, "conflict", f"This is too much. Only {letters.checks.format_inr(max(room, 0))} is still open on this case.")
     return await receive_payment(body)
 
 

@@ -12,7 +12,7 @@ def test_the_demo_page_refuses_more_than_is_open(client):  # noqa: F811
     # C-1019 has Rs 90,000 open, and a payment of Rs 60,000 on it waits for finance.
     body = {"case_id": "C-1019", "bank_reference": "TOO-MUCH", "amount_minor": 3000100}
     r = client.post("/other-side/payment", json=body)
-    assert r.status_code == 409 and "Rs 30,000" in r.json()["error"]["message"]
+    assert r.status_code == 409 and "₹30,000" in r.json()["error"]["message"]
 
 
 def test_a_payment_is_counted_after_the_waiting_reply_is_rejected(client):  # noqa: F811

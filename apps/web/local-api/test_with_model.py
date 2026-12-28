@@ -40,7 +40,7 @@ class PretendModel(BaseHTTPRequestHandler):
         evidence = [{"document_id": found[1], "page": 1, "fact": "The van driver failed to stop"}] if found else []
         if "Draft a" in text or "The other side has replied" in text:
             fact = re.search(r'"id": "(F-\d+)"', text)[1]
-            answer = {"letter_body": "The van driver failed to stop. Please pay {{amount}}.", "fact_ids": [fact], "disputed_points": []}
+            answer = {"letter_body": "The van driver failed to stop. Please pay {{amount}}.", "fact_ids": [fact], "disputed_points": [{"point": "The light", "document_id": "D-1", "page": 1}] if MODE.get("wrong_paper") else []}
         elif "which would let the insurer recover" in text:
             answer = {"recovery_flag": True, "third_party_name": "K. Example", "reason": "The van driver failed to stop.", "evidence": evidence, "conflicts": []}
         elif "Decide whether the insurer may recover" in text:
@@ -79,7 +79,7 @@ def client():
 
 @pytest.fixture(autouse=True)
 def normal():
-    MODE.update(status=200, busy=0, eligibility="eligible")
+    MODE.update(status=200, busy=0, eligibility="eligible", wrong_paper=False)
 
 
 def new_case(client, claim, paid=8500000):
