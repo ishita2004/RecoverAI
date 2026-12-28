@@ -1,0 +1,52 @@
+# RecoverAI in Docker
+
+PROPOSED by role A for the demo. The team's own `docker-compose.yml` in the main folder stays as it is.
+
+Start: open Docker Desktop, wait for "Engine running", then double-click `start-docker.cmd`. Stop: `stop-docker.cmd`.
+
+| Address | What |
+|---|---|
+| http://localhost:8080 | The website |
+| http://localhost:8080/other-side | The other side: inbox, reply, pay |
+| http://localhost:8233 | Temporal: the step of every case |
+
+## The 12 containers
+
+| Container | Its job | Gets the AI key |
+|---|---|---|
+| `web` | The website | no |
+| `case-api` | Cases, decisions, payments, history, sending (role C2's connectors), workflow steps | yes, for "Before you send" |
+| `temporal` | Remembers the step of each case | no |
+| `agent-find`, `agent-check`, `agent-prove`, `agent-value`, `agent-ask`, `agent-collect` | One agent each | yes |
+| `documents` | Turns papers and scans into text | no |
+| `letters` | Letter check and the PDF report | no |
+| `notifications` | The bell and the pop-ups | no |
+
+- Agents never call each other. `case-api` gives an agent one case, gets a suggestion back, and waits for a person.
+- Agents and helpers store nothing, so they can be stopped, started and copied.
+- The agents and helpers use one image. The command and `AGENT` say which program a container runs.
+- If an agent is stopped, only the cases at its step wait. Start it and press **Try again**.
+- If a helper is stopped, `case-api` does its work. The check before an approval always runs in `case-api`.
+- Only the website and the Temporal page are open, and only on this computer.
+
+## Things to show
+
+Run these in this folder.
+
+```
+docker compose stop agent-ask                                          stop one agent
+docker compose start agent-ask                                         start it again
+docker compose --env-file ../../../.env up -d --no-build --no-recreate --scale agent-prove=3    three Prove agents
+docker compose logs -f agent-prove                                     see an agent work
+```
+
+The admin page (sign in as Dev Rao) shows every container and if it answers.
+
+## Data
+
+Docker has its own cases in the volumes `cases` and `workflows`. They stay after a stop. `docker compose down -v` deletes both and
+the next start prepares new sample cases. The cases of `start-local.cmd` are separate and never touched.
+
+## Not split yet
+
+Payments, history and the workflow steps are still in `case-api`, because they share one store. Role B's database makes that split possible.

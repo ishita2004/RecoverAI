@@ -76,6 +76,15 @@ export interface Valuation { case_id: string; currency: 'INR'; fault_pct: number
 /** POST /proposals/{id}/letter-check: fixed checks on the text as it is typed now. `must` stops an approval, also in the API. `fixed` is the same letter without the easy mistakes. */
 export interface LetterCheck { items: { level: 'must' | 'look'; title: string; help: string; quote: string | null; easy: boolean }[]; fixed: string | null }
 
+/** GET /cases/{id}/next: what the case waits for and who must act. null while an agent works, or when the case is over. */
+export interface NextStep { step: { kind: 'decide' | 'stuck' | 'other_side' | 'papers'; title: string; text: string; who: { name: string; role: Role }[]; you: boolean; proposal_id?: string; they_wrote?: string | null } | null }
+
+/** GET /cases/{id}/letters: both sides' letters and the payments, oldest first. `answers` gives for each of our answers the letter it belongs to. */
+export interface Talk {
+  talk: { from: 'us' | 'them'; kind: 'send_demand' | 'send_reply' | 'send_reminder' | 'reply' | 'offer' | 'payment'; text: string; amount_minor: number | null; at: string; document_id: string | null; attached: ReadDocument[] }[];
+  answers: Record<string, string | null>;
+}
+
 export interface ReadDocument { id: string; type: string }
 /** GET /cases/{id}/activity: what the agents are doing and did, oldest run first. */
 export interface AgentRun { agent: Agent; proposal_id: string; status: 'ready' | 'needs_review' | 'blocked'; started_at: string; finished_at: string; documents: ReadDocument[] }
@@ -83,7 +92,7 @@ export interface Activity { running: { agent: Agent; started_at: string; documen
 
 export type Level = 'high' | 'medium' | 'low';
 /** The points add up to the score. `papers` is only there once the Prove agent has finished. */
-export interface Confidence { score: number; level: Level; checks: { key: 'sources' | 'agreement' | 'papers' | 'support'; label: string; detail: string; points: number; max_points: number }[] }
+export interface Confidence { score: number; level: Level; checks: { key: 'sources' | 'agreement' | 'papers' | 'support'; label: string; detail: string; /** Why it got these points. */ why?: string; points: number; max_points: number }[]; /** What the score means, and where it lost the most. */ summary?: string; scale?: string }
 /** exact: the same words are on the page. close: the same facts in other words. missing: not found there. */
 export interface CheckedSource extends Evidence { type: string; match: 'exact' | 'close' | 'missing' }
 /** GET /cases/{id}/insights: how well the documents support the answers. GET /cases/{id}/report is the same as a PDF. */
@@ -139,9 +148,12 @@ export interface Replay {
   not_known: string[];
 }
 
-/** POST /cases/{id}/court: two lawyers and a judge. An argument is struck out when its quote is not in the papers. */
-export interface CourtTurn { side: 'us' | 'them'; part: 'opening' | 'attack' | 'answer'; say: string; source: Evidence; struck: string | null }
-export interface Court { turns: CourtTurn[]; judge: { stronger: 'us' | 'them' | 'even'; why: string; weak_point: string; fix: string }; model: string; held_at: string; papers_added: boolean }
+/** GET /notifications: what the signed-in person should know, newest first. It leaves the list by itself when the work is done. */
+export interface Notice { id: string; kind: 'decide' | 'stuck' | 'limit' | 'closed'; case_id: string; name: string | null; title: string; text: string; at: string; read: boolean }
+export interface Notices { items: Notice[]; new: number }
+
+/** POST /proposals/{id}/before-send: what they may say against our first letter. `say` is null when the papers give them nothing. */
+export interface BeforeSend { say: string | null; source: Evidence | null; weak_point: string; help: string; model: string; made_at: string; papers: number }
 
 /** POST /cheat/{trick}: a trick against the real guards, on a copy of a case. */
 export type Trick = 'hidden_order' | 'changed_amount' | 'wrong_person' | 'used_photo' | 'invented_proof' | 'changed_history';

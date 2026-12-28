@@ -3,12 +3,14 @@ import { api } from '../api/client';
 import type { Evidence, PaperRow } from '../api/types';
 import '../desk.css';
 import { useLoad } from '../hooks';
+import { useMay } from '../roles';
 import { Icon } from './icons';
 import { Status } from './ui';
 
 /** The papers a case should have. The API uses the same checklist as the Prove agent. */
 export function PapersPanel({ caseId, over, onSource, onAdded }: { caseId: string; over: boolean; onSource: (e: Evidence) => void; onAdded: () => void }) {
   const { data, error, reload } = useLoad(useCallback(async () => ({ papers: await api.papers(caseId) }), [caseId]));
+  const { may } = useMay();
   const [busy, setBusy] = useState<string | null>(null);
   const [said, setSaid] = useState<{ item: string; text: string; bad?: boolean } | null>(null);
   if (!data) return <Status error={error} retry={reload} />;
@@ -37,7 +39,7 @@ export function PapersPanel({ caseId, over, onSource, onAdded }: { caseId: strin
         {r.added_later && <p className="muted">Added after the Prove agent worked, so it did not count for the suggested fault share.</p>}
         {said?.item === r.item && <p className={said.bad ? 'field-error' : 'paper-ok'} role={said.bad ? 'alert' : 'status'}>{said.text}</p>}</div>
       <div className="paper-do">{r.documents.map((d) => <button key={d.id} className="link" onClick={() => onSource({ document_id: d.id, page: 1, fact: '' })}>Open {d.id}</button>)}
-        {!r.here && !over && r.type && <label className={`btn ${busy ? 'off' : ''}`}><Icon name="upload" size={18} />{busy === r.item ? 'Adding' : 'Add it'}
+        {!r.here && !over && r.type && may('add_papers') && <label className={`btn ${busy ? 'off' : ''}`}><Icon name="upload" size={18} />{busy === r.item ? 'Adding' : 'Add it'}
           <input className="hidden" type="file" disabled={busy !== null} aria-label={`Add ${r.item.toLowerCase()}`} accept="application/pdf,image/*,text/plain" onChange={(e) => { void add(r, e.target.files?.[0]); e.target.value = ''; }} /></label>}</div></li>)}</ul>
     <p className="muted small">A fixed check looks at the type each file was saved as. It does not check what is written inside, so please read the originals.</p></section>;
 }

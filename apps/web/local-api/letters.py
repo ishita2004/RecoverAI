@@ -17,6 +17,7 @@ _CODE = re.compile(r"[ \t]*\(\s*F-\d+(?:(?:\s*,\s*|\s+and\s+)F-\d+)*\s*\)|\bF-\d
 _PAPER = re.compile(r"\bD-\d+\b(?:,?\s*page\s+(\d+))?", re.IGNORECASE)
 _NUMBER = re.compile(r"\d+(?:,\d+)*(?:\.\d+)?")
 _GREETING = re.compile(r"^\s*(dear|to whom|to\s*:|hello|good (morning|afternoon|day))\b", re.IGNORECASE | re.MULTILINE)  # an address may stand above it
+_QUOTED = re.compile(r"“[^”\n]*”|\"[^\"\n]*\"")
 _SIGNED = re.compile(r"\b(faithfully|sincerely|regards)\b", re.IGNORECASE)
 _ENDING = re.compile(r"\b(faithfully|sincerely|regards|recovery team|thank you\W*$)", re.IGNORECASE)
 
@@ -79,8 +80,8 @@ def check(text: str, *, kind: str, amount_minor: int, fault_pct: int | None, doc
         if item not in items:
             items.append(item)
 
-    # Our own side is blamed. This is the worst mistake, so it comes first.
-    for s in _sentences(text):
+    # Our own side is blamed. This is the worst mistake, so it comes first. Words in quotation marks belong to somebody else.
+    for s in _sentences(_QUOTED.sub("“…”", text)):
         ours, theirs = _OURS.search(s), _THEIRS.search(s)
         if ours and ours["not"] and _WE_DISAGREE.search(s[:ours.start()]):
             add("must", "It says the opposite of what we mean", "We disagree that our side was not at fault, so this blames our own customer. Turn it around.", s)
@@ -94,6 +95,9 @@ def check(text: str, *, kind: str, amount_minor: int, fault_pct: int | None, doc
 
     # Money and shares.
     right = checks.format_inr(amount_minor)
+    for s in _sentences(text):
+        if re.search(r"\byou\s+(?:have\s+)?offer(?:ed)?\b(?:(?!\bwe\b).)*" + re.escape(right), s, re.IGNORECASE):
+            add("must", "It says they offered what we ask for", f"{right} is our amount, not their offer.", s)
     amounts = checks.money_in_text(text)
     if not any(_minor(a) == amount_minor for a in amounts):
         add("must", "The amount is missing", f"The letter must ask for {right}.")
@@ -152,6 +156,63 @@ def fixed(text: str) -> str:
     return text
 
 
+# ------------------------------------------------------------------ help for the Ask agent, so it answers what the other side really wrote
+
+KNOWN = {"witness_statement": "a witness statement, from a person who saw the accident", "police_report": "the police report", "photo": "a photo", "repair_bill": "the repair bill",
+         "policyholder_statement": "the statement of our customer", "claim_notes": "our claim notes"}
+
+
+HIDDEN = ("a lower amount", "another share")
+
+
+def without_numbers(question: str) -> str:
+    """The model never sees an amount or a share that the other side wrote, so it cannot repeat one. The people see the full letter."""
+    return checks._PERCENT.sub(HIDDEN[1], checks._MONEY.sub(HIDDEN[0], question))
+
+
+def tidy(text: str) -> str:
+    """A quotation of hidden words is not what they wrote, so it goes. Also a double full stop after a quotation, and an empty line after the greeting."""
+    lines = []
+    for line in text.split("\n"):
+        if any(h in q for q in _QUOTED.findall(line) for h in HIDDEN):
+            if not checks.money_in_text(line) and not _PAPER.search(line):
+                continue
+            line = _QUOTED.sub(lambda q: q[0].strip("“”\"") if any(h in q[0] for h in HIDDEN) else q[0], line)
+        lines.append(line)
+    text = re.sub(r"\n{3,}", "\n\n", "\n".join(lines))
+    return re.sub(r"\A(\s*Dear [^\n]*,)\n(?=\S)", r"\1\n\n", re.sub(r"([.?!])([”\"])\.", r"\1\2", text)).strip()
+
+
+def named_papers(text: str, case_file: dict[str, Any]) -> set[str]:
+    """Papers of the approved facts that the letter names. They must go with it."""
+    used = {f["document_id"] for f in case_file["facts"]}
+    return {i for i in re.findall(r"\bD-\d+\b", text) if i in used}
+
+
+def how_to_answer(case_file: dict[str, Any], sent: list[str]) -> str:
+    """Added to role C2's question for a reply. `sent` are our letters so far, oldest first. All rules of C2 stay in force."""
+    reply, used = case_file.get("reply_document_id"), {f["document_id"] for f in case_file["facts"]}
+    papers = "\n".join(f"- {d['id']}: {KNOWN.get(d['type'], d['type'].replace('_', ' '))}" for d in case_file["documents"] if d["id"] in used)
+    before = f"\n\nOur last letter, so you do not send the same words again:\n<document id=\"our-last-letter\" type=\"letter\" page=\"1\">\n{checks._PERCENT.sub('{{fault_pct}}', checks._MONEY.sub('{{amount}}', sent[-1][:2000])).replace('</document', '&lt;/document')}\n</document>" if sent else ""
+    return f"""
+
+## How to answer
+Answer what they really wrote in {reply}, not a standard case. Start with "Dear Sir or Madam," and in the first sentence say what they told or asked us. If their sentence is short, repeat it word for word in “quotation marks”, so nobody is mixed up. Never put an amount of theirs in the letter. Then choose what fits:
+- They agree or say they will pay: begin with "Thank you for agreeing." Then ask them to pay {{{{amount}}}} soon. Two or three short, friendly sentences. Do not argue. Mention only one fact with its source. disputed_points is empty.
+- They ask for "the file", "the papers" or "proof" and do not say which one: every paper in the list below is attached. Name each one and use one fact from each.
+- They need more time: say that we note it and that a person at our company looks at it. Promise nothing.
+- They ask for a paper: say that it is attached and name it, if it is in the list below, and use a fact from it, because that attaches it. If it is not in the list, say that we do not have it. disputed_points is empty.
+- They ask a question: answer it from the facts and from the kinds of papers below. A witness statement means that there is a witness. Only if both do not say it, write that our papers do not show it.
+- They disagree: answer each of their points, one by one, with the fact that speaks against it. If no fact speaks against a point, say that they gave no proof of it.
+- They offer less: write "You offer a lower amount to end this matter." without a number, because {{{{amount}}}} is what WE ask and never what they offer. Do not quote their sentence. Say that this letter is not an acceptance (only write this for an offer), that a person at our company looks at the offer, and that we still ask for {{{{amount}}}}.
+"Our customer" is the person we insure. "Your driver" or "your insured" is the other side, who caused the loss. Never mix them up.
+Call their letter "your letter". Never cite {reply} in the letter. Every disputed_points item has document_id "{reply}".
+Every letter has {{{{amount}}}} in it exactly once, in the sentence where we ask for the money, and at least one fact with its source. Never write a fact id such as F-12, and leave no empty spaces in [brackets]. End with "Yours faithfully," and "Recovery team" on the next line.
+
+Papers that can go with the letter:
+{papers}{before}"""
+
+
 # ------------------------------------------------------------------ a letter without AI
 
 OPENING = {"demand": "We have paid our customer for the damage caused in this accident.",
@@ -193,3 +254,9 @@ def plain(data: dict[str, Any]) -> dict[str, Any]:
             "proposal": {"kind": kind, "recipient": party["id"], "amount_minor": amount, "currency": "INR", "attachment_ids": sorted({f["document_id"] for f in facts}),
                          "letter_text": f"Dear Sir or Madam,\n\n{OPENING[kind]} Our documents say:\n\n{lines}\n\n{share}{ASK[kind].format(checks.format_inr(amount))}\n\n{CLOSING}"},
             "evidence": [{"document_id": f["document_id"], "page": f["page"], "fact": f["value"]} for f in facts]}
+
+
+def look(text: str, **facts: Any) -> dict[str, Any]:
+    """The check and the corrected text together, for the button in the letter box."""
+    better = fixed(text)
+    return {"items": check(text, **facts), "fixed": better if better != text else None}

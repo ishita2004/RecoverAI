@@ -1,11 +1,14 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, Approval, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, Court, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, Approval, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
 export const usingMock = API_URL === '';
 /** A local API accepts the mock users too. A real server never shows them. */
 export const mockLogin = usingMock || ['localhost', '127.0.0.1'].includes(new URL(API_URL).hostname);
+
+/** The demo page where a person plays the other side. Only the local API has it. */
+export const otherSideUrl = !usingMock && mockLogin ? `${API_URL}/other-side` : null;
 
 const TOKEN_KEY = 'recoverai_token';
 export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
@@ -71,6 +74,11 @@ export const api = {
   activity: (c: string) => optional(get<Activity>(`/cases/${id(c)}/activity`)),
   insights: (c: string) => optional(get<Insights>(`/cases/${id(c)}/insights`)),
   myDay: () => optional(get<MyDay>('/my-day')),
+  letters: (c: string) => optional(get<Talk>(`/cases/${id(c)}/letters`)),
+  notices: () => optional(get<Notices>('/notifications')),
+  noticesRead: (ids: string[]) => post<Notices>('/notifications/read', { ids }),
+  nextStep: (c: string) => optional(get<NextStep>(`/cases/${id(c)}/next`)),
+  beforeSend: (p: string) => optional(post<BeforeSend>(`/proposals/${id(p)}/before-send`, {})),
   checkLetter: (p: string, text: string) => optional(post<LetterCheck>(`/proposals/${id(p)}/letter-check`, { text })),
   tryAgain: (c: string, proposal_id: string, how: 'agent' | 'plain') => post<object>(`/cases/${id(c)}/try-again`, { proposal_id, how }),
   papers: (c: string) => optional(get<PaperCheck>(`/cases/${id(c)}/papers`)),
@@ -84,8 +92,6 @@ export const api = {
   finderClaims: (start: number, count: number) => get<FinderPage>(`/finder/claims?start=${start}&count=${count}`),
   openOldClaim: (claim: string) => post<Case>(`/finder/${id(claim)}/open`, {}),
   replay: async (c: string) => (await optional(get<{ replay: Replay | null }>(`/cases/${id(c)}/replay`)))?.replay ?? null,
-  court: async (c: string) => (await optional(get<{ court: Court | null }>(`/cases/${id(c)}/court`)))?.court ?? null,
-  holdCourt: async (c: string) => (await post<{ court: Court }>(`/cases/${id(c)}/court`, {})).court,
   whatIf: async (c: string, chance?: number) => (await optional(get<{ what_if: WhatIf | null }>(`/cases/${id(c)}/what-if${chance === undefined ? '' : `?chance_pct=${chance}`}`)))?.what_if ?? null,
   checkHistory: () => optional(get<HistoryCheck>('/history/check')),
   cheatTarget: () => optional(get<CheatTarget>('/cheat')),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, getToken, mockLogin, setToken, usingMock } from './api/client';
-import type { User } from './api/types';
+import type { Role, User } from './api/types';
+import { Bell } from './components/Bell';
 import { Guide, useGuide } from './components/Guide';
 import { Icon } from './components/icons';
 import { initials, words } from './format';
@@ -15,9 +16,11 @@ import { MyDay } from './pages/MyDay';
 import { NewClaim } from './pages/NewClaim';
 import { Queue } from './pages/Queue';
 import { Results } from './pages/Results';
+import { Me, mayOpen, startPage, WORK } from './roles';
 
-const EMPLOYEE_NAV: [string, string][] = [['my-day', 'My day'], ['', 'Case queue'], ['missed-money', 'Missed money'], ['new-claim', 'New claim'], ['results', 'Results'], ['cheat', 'Try to cheat it']];
-const ADMIN_NAV: [string, string][] = [['people', 'People and access'], ['activity', 'Activity log'], ['settings', 'Settings'], ['health', 'System health']];
+const KNOWN = new Set(['', 'cases', ...Object.values(WORK).flatMap((w) => w.pages.map(([path]) => path))]);
+/** The mock API has no My day. */
+const startOf = (role: Role) => { const page = startPage(role); return usingMock && page === 'my-day' ? '' : page; };
 
 export function App() {
   const [user, setUser] = useState<User | null>(null);
@@ -25,12 +28,17 @@ export function App() {
   const [problem, setProblem] = useState<string | null>(null);
   const [page = '', id, tab] = useRoute();
   const guide = useGuide();
+  const [samples, setSamples] = useState(false); // The tour walks through the sample cases, so without them there is no tour.
   const [fresh, setFresh] = useState(0); // Counts menu clicks, so "New claim" always opens an empty form.
 
   useEffect(() => { // Keep the user signed in after a page refresh.
     if (!getToken()) return;
     api.me().then(setUser, (e: ApiError) => (e.status === 401 ? setToken(null) : setProblem(e.message))).finally(() => setChecking(false));
   }, []);
+
+  useEffect(() => {
+    if (user?.role === 'specialist' && !usingMock) api.cases().then((all) => setSamples(all.some((c) => c.id === 'C-1038')), () => {});
+  }, [user]);
 
   const menu = useRef<HTMLElement>(null);
   useEffect(() => { // On a phone the menu is wider than the screen, so bring the open page into view.
@@ -41,24 +49,27 @@ export function App() {
   if (checking) return <main><p className="muted" role="status">Loading</p></main>;
   if (!user && !problem && (page === '' || page === 'home')) return <><header className="top guest"><div className="top-in"><a className="brand" href="#/home">RecoverAI</a><button className="btn main" onClick={() => go('sign-in')}>Sign in</button></div></header>
     <Landing start={{ text: 'Sign in', path: 'sign-in' }} /></>;
-  if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(u.role === 'admin' ? 'people' : usingMock ? '' : 'my-day', () => { setProblem(null); setUser(u); })} /></>;
+  if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(startOf(u.role), () => { setProblem(null); setUser(u); })} /></>;
 
   // The menu only suggests pages for the role. The API is what allows or refuses access.
-  const nav = user.role === 'admin' ? ADMIN_NAV : EMPLOYEE_NAV;
+  const nav = WORK[user.role].pages;
   const AdminPage = Object.hasOwn(ADMIN, page) ? ADMIN[page as keyof typeof ADMIN] : null;
-  const demo = !usingMock && user.role !== 'admin';
+  const demo = !usingMock && user.role === 'specialist' && samples; // The tour is the work of the specialist.
+  const bell = !usingMock && user.role !== 'admin' && user.role !== 'compliance'; // Those two decide nothing.
+  const open = mayOpen(user.role, page) || (demo && guide.at !== null); // The tour also shows pages of other roles.
+  const start = startOf(user.role);
   // The scroll is for a click on Home while the home page is already open.
   const goHome = () => {
     if (page !== 'home') go('home', () => setFresh((n) => n + 1));
     else window.scrollTo?.({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   };
-  return <div className={demo && guide.at !== null ? 'with-guide' : undefined}>
+  return <Me value={user}><div className={demo && guide.at !== null ? 'with-guide' : undefined}>
     <header className="top"><div className="top-in"><span className="brand">RecoverAI</span>
       <nav aria-label="Main" ref={menu}><button className="home" aria-current={page === 'home' ? 'page' : undefined} onClick={goHome}><Icon name="home" size={18} />Home</button>{nav.map(([path, name]) => <button key={path} aria-current={path === page || (path === '' && page === 'cases') ? 'page' : undefined} onClick={() => go(path, () => setFresh((n) => n + 1))}>{name}</button>)}</nav>
       {demo && guide.at === null && <button className="demo-start" aria-label="Guided demo" onClick={() => guide.show(0)}><Icon name="play" size={18} /><span>Guided demo</span></button>}
-      <div className="who"><span className="face" aria-hidden="true">{initials(user.name)}</span><span className="who-name"><b>{user.name}</b>{words(user.role)}</span><button className="link" onClick={() => { void api.signOut().catch(() => {}); setToken(null); go('sign-in', () => setUser(null)); }}>Sign out</button></div></div></header>
-    {page === 'home' ? <Landing start={user.role === 'admin' ? { text: 'Open people and access', path: 'people' } : usingMock ? { text: 'Open the case queue', path: '' } : { text: 'Open my day', path: 'my-day' }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={user.role === 'admin' ? undefined : () => go('missed-money')} /> : <main>{page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'my-day' && user.role !== 'admin' ? <MyDay key={fresh} user={user} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
+      <div className="who">{bell && <Bell key={user.id} openCase={page === 'cases' ? id : undefined} quiet={guide.at !== null} />}<span className="face" aria-hidden="true">{initials(user.name)}</span><span className="who-name"><b>{user.name}</b>{words(user.role)}</span><button className="link" onClick={() => { void api.signOut().catch(() => {}); setToken(null); go('sign-in', () => setUser(null)); }}>Sign out</button></div></div></header>
+    {page === 'home' ? <Landing start={{ text: `Open ${nav.find(([p]) => p === start)![1].toLowerCase()}`, path: start }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={mayOpen(user.role, 'missed-money') ? () => go('missed-money') : undefined} /> : <main>{!open && KNOWN.has(page) ? <section className="panel"><h1>This page is not for your role</h1><p>{words(user.role)}: {WORK[user.role].does.replace(/^./, (x) => x.toLowerCase())}.</p><button className="btn main" onClick={() => go(start)}>Go to {nav.find(([p]) => p === start)![1].toLowerCase()}</button></section> : page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'my-day' ? <MyDay key={fresh} user={user} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
     {mockLogin && <div className="mock">{usingMock ? 'Mock API with invented data. Changes are lost when you refresh.' : 'Connected to the API on this computer. Invented data only.'}</div>}
     {demo && guide.at !== null && <Guide at={guide.at} show={guide.show} />}
-  </div>;
+  </div></Me>;
 }

@@ -50,7 +50,7 @@ test.each([['specialist', 'Open my day', '#/my-day'], ['admin', 'Open people and
   const { App } = await import('../src/App');
   vi.spyOn(api, 'me').mockResolvedValue({ id: 'U-1', email: 'a@example.com', name: 'Asha Menon', role, authority_limit_minor: 0, created_at: '' });
   sessionStorage.setItem('recoverai_token', 'x');
-  for (const page of ['no-such-page', 'cases/C-1/court']) {
+  for (const page of ['no-such-page', 'cases/C-1/accident']) {
     window.location.hash = `#/${page}`;
     const { unmount } = render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: 'Home' }));

@@ -169,3 +169,27 @@ button.agent-box:hover{background:var(--bg)}
 .letter-check ul{list-style:none;margin:10px 0 0;padding:0;display:grid;gap:6px}.letter-check li{background:#ffffffb3;border-radius:12px;padding:10px 14px;display:grid;gap:2px;font-size:14px}
 .letter-check q{font-family:var(--mono,inherit);font-size:13px;overflow-wrap:anywhere}.letter-check li span{color:var(--muted)}.letter-check .btn{margin-top:12px}
 .try-again{border-top:1px solid var(--line);padding-top:16px;margin:16px 0}.try-again p{margin:4px 0 12px}
+
+/* What the case waits for now, right under its name. */
+.whats-next{display:flex;justify-content:space-between;align-items:center;gap:18px 32px;flex-wrap:wrap;background:var(--ink);color:var(--white);border-radius:var(--radius);padding:24px 28px;margin:0 0 8px}
+.whats-next h2{font-size:25px;line-height:1.2;font-weight:550;letter-spacing:-.02em;margin:0 0 6px}.whats-next p{margin:0;max-width:44em}.whats-next>div:first-child{flex:1 1 380px}.whats-next>div:first-child p:last-child{color:#ffffffd1}
+.whats-next .whats-next-label{font-size:13px;font-weight:600;margin-bottom:6px;color:var(--mint)}.whats-next-do{display:flex;align-items:center;gap:12px 20px;flex-wrap:wrap}
+.whats-next:not(.calm) .btn.main{background:var(--mint);border-color:var(--mint);color:var(--ink)}.whats-next:not(.calm) .btn.main:hover:not(:disabled){background:var(--white)}.whats-next:not(.calm) :focus-visible{outline-color:var(--white)}
+.whats-next.calm{background:var(--panel);color:var(--ink)}.whats-next.calm .whats-next-label,.whats-next.calm>div:first-child p:last-child{color:var(--muted)}
+.whats-next ul{list-style:none;margin:0;padding:0;display:flex;gap:10px 18px;flex-wrap:wrap}.whats-next li{display:flex;gap:10px;align-items:center;font-size:13px;color:var(--muted)}.whats-next li b{display:block;color:var(--ink);font-size:14px;font-weight:600}
+.whats-next blockquote{margin:0 0 10px;font-size:17px;max-width:40em;overflow-wrap:anywhere}
+.they-wrote{background:var(--them-soft);color:var(--them-ink);border-radius:var(--small-radius);padding:16px 18px;margin:0 0 16px}.they-wrote p{margin:0 0 6px;font-size:14px}.they-wrote .muted{color:inherit;font-size:13px;margin-left:6px}.they-wrote blockquote{margin:0;font-size:16px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;max-height:260px;overflow:auto}
+
+/* What the other side may say, before our first letter goes out. */
+.before-send{border-radius:var(--small-radius);padding:16px 18px;margin:0 0 14px;background:var(--bg)}
+.before-send h3{margin:0;font-size:17px;font-weight:600;letter-spacing:-.01em}.before-send p{margin:6px 0 0;font-size:14px}.before-send p.small{font-size:13px;margin-top:10px}.before-send .btn{margin-top:12px}
+.before-send dl{margin:10px 0 0;display:grid;gap:6px}.before-send dl div{background:var(--panel);border-radius:12px;padding:12px 14px}.before-send dl div:first-child{background:var(--wait-soft)}
+.before-send dt{font-size:13px;color:var(--muted)}.before-send dl div:first-child dt{color:var(--wait)}.before-send dd{margin:2px 0 0;font-size:15px;line-height:1.45;overflow-wrap:anywhere}.before-send .link{display:block;margin-top:6px;font-size:13px;text-align:left}
+/* Short explanations on the case page. */
+.whats-next:not(.calm) .whats-next-text{color:#ffffffd1}.whats-next ol{margin:14px 0 0;padding-left:20px;font-size:14px;max-width:46em}.whats-next ol li{display:list-item;color:#ffffffd1;font-size:14px;margin:4px 0}.whats-next ol li::marker{color:var(--mint);font-weight:600}
+.conf-means{margin:6px 0 0;font-size:14px;max-width:44em}.tab-help{margin:0 0 12px}.conflict .conflict-help{margin:10px 0 0}.after{margin:14px 0 0}.after b{color:var(--ink);font-weight:600}
+/* What each agent found, and the papers it came from. */
+.agent-found{font-size:13px;line-height:1.4;color:var(--muted);margin-top:8px;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden;overflow-wrap:anywhere}.wide .agent-found{font-size:14px;color:var(--ink);-webkit-line-clamp:6}
+.agent-from{font-size:13px;line-height:1.4;color:var(--muted);margin-top:10px}.agent-from>span{display:block;color:var(--ink)}.agent-from .id,.agent-fact .id{white-space:nowrap;font-size:12px;color:var(--muted)}
+.agent-facts{display:flex;flex-direction:column;gap:6px;margin-top:14px;width:100%}.agent-fact{background:#ffffffb8;border-radius:12px;padding:8px 12px;font-size:13.5px;line-height:1.35;overflow-wrap:anywhere}.agent-fact small{display:block;font-size:12px;color:var(--muted);margin-top:3px}
+@media(max-width:1000px){.agent-found,.agent-from,.agent-facts{grid-column:2/4}.relay .agent:not(.wide) .agent-found{display:none}.agent-from{margin-top:3px}.agent-from>span{display:inline}.agent-from>span::before{content:" "}.agent-from>span:not(:last-child)::after{content:","}}

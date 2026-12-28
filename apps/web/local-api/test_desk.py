@@ -31,6 +31,8 @@ def test_each_person_gets_exactly_the_decisions_the_rules_allow(client):
                for p in get(client, f"/cases/{c['id']}/proposals")["items"] if p["status"] == "pending"]
     assert len(waiting) > 8
     for n, u in enumerate(server.USERS.values(), start=1):
+        if u.role == "admin":  # sees no claims, see test_roles.py
+            continue
         d = day(client, n)
         assert sorted((r["case_id"], r["decision_type"]) for r in d["decide"]) == sorted((c, t) for c, t, a in waiting if may_approve(u.role, u.authority_limit_minor, t, a))
         assert len(d["decide"]) + sum(o["count"] for o in d["others"]) == len(waiting)

@@ -62,36 +62,41 @@ from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
+from temporalio.client import Client  # noqa: E402
 from temporalio.common import WorkflowIDConflictPolicy  # noqa: E402
 from temporalio.testing import WorkflowEnvironment  # noqa: E402
 from temporalio import activity as temporal_activity  # noqa: E402
 from temporalio.worker import ActivityInboundInterceptor, Interceptor, Worker  # noqa: E402
 
-from agents.fixtures import sample_model_answers  # noqa: E402
 from agents.llm import ModelError, set_model_client  # noqa: E402
 from agents.valuation.agent import write_off_threshold_minor  # noqa: E402
 from connectors.app import create_app  # noqa: E402
 from connectors.mock_systems import MockSystems  # noqa: E402
 from connectors.payload_hash import payload_hash  # noqa: E402
 from connectors.records import Approval, InMemoryRecords, Proposal, User  # noqa: E402
-from documents.reader import OcrNotAvailable, UnsupportedDocumentType, checksum, read_pages  # noqa: E402
+from documents.reader import OcrNotAvailable, UnsupportedDocumentType, checksum  # noqa: E402
 from packages.rules import expected_net, may_approve, percent_of, recoverable  # noqa: E402
 from packages.rules import settings as rule_settings  # noqa: E402
+import agent_model  # noqa: E402
 import cautions  # noqa: E402
 import cheat  # noqa: E402
-import court  # noqa: E402
-import court_cases  # noqa: E402
+import before_send  # noqa: E402
+import before_send_cases  # noqa: E402
 import desk  # noqa: E402
 import finder  # noqa: E402
 import history  # noqa: E402
 import insights  # noqa: E402
 import letters  # noqa: E402
 import login  # noqa: E402
+import next_step  # noqa: E402
+import notices  # noqa: E402
+import remote  # noqa: E402
 import replay  # noqa: E402
 import reporting  # noqa: E402
 import sample_cases  # noqa: E402
 import saving  # noqa: E402
 import team_fixes  # noqa: E402
+from agent_model import PreparedAnswers, _answering, _current_case, _refused  # noqa: E402,F401
 from model import ConnectedModel  # noqa: E402
 from worker import activities, agent_calls, rule_inputs, settings  # noqa: E402
 from worker.case_store import SAMPLE_CASE_ID, STORE  # noqa: E402
@@ -106,6 +111,8 @@ STARTED = datetime.now(UTC).isoformat()
 FIRST_ID = 2000  # new records count from here, so an imported claim never gets the ID of a sample case
 SAMPLE_WAIT_SECONDS = 20.0  # a sample case that takes longer to prepare is left out
 DATA_DIR: Path | None = None  # set only when this file is started as a program, so tests never touch saved cases
+EVENT_LOOP = "windows_loop:SteadyLoop" if sys.platform == "win32" else "auto"
+WEB_URL = os.environ.get("WEB_URL", "http://localhost:5173")
 PASSWORD_LOGIN = os.environ.get("LOGIN_MODE") == "password"
 log = logging.getLogger("recoverai.local_api")
 
@@ -117,15 +124,7 @@ USERS = {u.id: u for u in (User(f"U-{i}", f"{name.split()[0].lower()}@example.co
 
 # ------------------------------------------------------------------ the agents' model
 
-_current_case: contextvars.ContextVar[str] = contextvars.ContextVar("current_case", default="")
-_refused: contextvars.ContextVar[tuple[str, ...]] = contextvars.ContextVar("refused", default=())  # why a person asks the agent again
 _current_run: contextvars.ContextVar[dict[str, Any] | None] = contextvars.ContextVar("current_run", default=None)
-
-
-def _settlement_letter(fact: str, document: str, page: str) -> dict[str, Any]:
-    return {"fact_ids": [fact], "disputed_points": [], "letter_body": (
-        "Dear Sir or Madam,\n\nThank you for your offer. We propose to resolve this claim for {{amount}}, subject to a written agreement.\n\n"
-        f"Our view of the accident has not changed ({document}, page {page}). This proposal is only meant to end the matter without further cost.\n\nYours faithfully,\nRecovery team")}
 
 
 def _sample(case_id: str) -> sample_cases.Sample | None:
@@ -136,59 +135,14 @@ def _sample(case_id: str) -> sample_cases.Sample | None:
     return X.samples.get(case_id)
 
 
-class PreparedAnswers:
-    """Role C's prepared answers for C-1042, and ours for the sample cases. Any other case needs a real model."""
-
-    name = "prepared-answers (no AI model)"
-
-    def __init__(self) -> None:
-        self.answers = sample_model_answers()
-
-    async def complete_json(self, prompt_id: str, system: str, user: str) -> dict[str, Any]:
-        found = re.search(r'"id": "(F-\d+)",\s*"document_id": "([^"]+)",\s*"page": (\d+)', user)
-        if (sample := _sample(_current_case.get())) and not (found and "settlement" in prompt_id):
-            return sample_cases.answer(sample, prompt_id, user)
-        if not sample and _current_case.get() != SAMPLE_CASE_ID:
-            raise ModelError("No AI model is connected. Set MODEL_BASE_URL, MODEL_NAME and MODEL_API_KEY in .env")
-        agent = prompt_id.split("-")[0]
-        if agent != "negotiation":
-            return copy.deepcopy(self.answers[agent])
-        if not found:
-            raise ModelError("No fact to use in the letter")
-        fact, document, page = found.groups()
-        if "settlement" in prompt_id:
-            return _settlement_letter(fact, document, page)
-        opening = ("Thank you for your reply. We have read it and our position has not changed."
-                   if "reply" in prompt_id else "We have paid our customer for the damage caused in this accident.")
-        return {"fact_ids": [fact], "disputed_points": [], "letter_body": (
-            f"Dear Sir or Madam,\n\n{opening}\n\nThe police found that your insured failed to give way at the junction "
-            f"({document}, page {page}). Your insured was responsible for {{{{fault_pct}}}} of the loss. "
-            "We ask you to pay {{amount}}.\n\nYours faithfully,\nRecovery team")}
+def _prepared_only(case_id: str) -> bool:
+    """True if this case never asks the connected model. MODEL_FOR_SAMPLES=no in .env keeps the sample claim and the found claims on the prepared answers too."""
+    live = X.model_answers and os.environ.get("MODEL_FOR_SAMPLES", "").lower() != "no"
+    return case_id in X.samples or ((case_id == SAMPLE_CASE_ID or case_id in X.opened) and not live)
 
 
-class ModelForCase:
-    """The connected model, if there is one, for every case except the sample cases."""
-
-    def __init__(self) -> None:
-        self.prepared = PreparedAnswers()
-        self.connected = ConnectedModel() if MODEL_CONNECTED else None
-
-    def _choose(self) -> Any:
-        case_id = _current_case.get()
-        # MODEL_FOR_SAMPLES=no in .env keeps these two kinds on the prepared answers too, for a small or slow model.
-        live = X.model_answers and os.environ.get("MODEL_FOR_SAMPLES", "").lower() != "no"
-        prepared = case_id in X.samples or ((case_id == SAMPLE_CASE_ID or case_id in X.opened) and not live)
-        return self.connected if self.connected and not prepared else self.prepared
-
-    @property
-    def name(self) -> str:
-        return self._choose().name
-
-    async def complete_json(self, prompt_id: str, system: str, user: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
-        client = self._choose()
-        if client is self.connected and (why := _refused.get()):
-            user += "\n\n## Your last answer was not used\n" + "\n".join(f"- {w}" for w in why) + "\nGive a new, complete answer without this problem. Every other rule stays the same."
-        return await (client.complete_json(prompt_id, system, user, schema) if client is self.connected else client.complete_json(prompt_id, system, user))
+def ModelForCase() -> agent_model.ModelForCase:
+    return agent_model.ModelForCase(_sample, _prepared_only, ConnectedModel() if MODEL_CONNECTED else None)
 
 
 def _model_answers() -> bool:
@@ -201,7 +155,17 @@ def _model_answers() -> bool:
         return False
 
 
-_run_agent = agent_calls.run_agent
+_agent_here = agent_calls.run_agent
+
+
+async def _run_agent(agent: str, data: dict[str, Any]) -> dict[str, Any]:
+    """In this program, or in the agent's own container (docker/docker-compose.yml). The agent gets everything it needs and stores nothing."""
+    if not remote.on():
+        return await _agent_here(agent, data)
+    case_id, found = data["case_id"], X.opened.get(data["case_id"])
+    sample = {"claim_id": found["claim_id"], "documents": found["documents"]} if found else {"id": case_id} if case_id in X.samples else None
+    return await remote.run_agent(agent, {"data": data, "prepared": _prepared_only(case_id), "sample": sample and {**sample, "day": X.samples_day},
+                                          "answering": _answering.get(), "refused": _refused.get()})
 
 
 def _documents_read(agent: str, data: dict[str, Any]) -> list[dict[str, str]]:
@@ -215,6 +179,20 @@ def _documents_read(agent: str, data: dict[str, Any]) -> list[dict[str, str]]:
     return [{"id": d["id"], "type": d["type"]} for d in case_file["documents"] if d["id"] in ids]
 
 
+_NOT_THE_ANSWER = re.compile(r"AI model|agent failed", re.IGNORECASE)  # a problem of the connection, not of what the agent wrote
+
+
+def _what_was_wrong(conflicts: list[str]) -> list[str]:
+    lines = [re.sub(r"^blocked: (attempt \d+: )?", "", c) for c in conflicts]
+    return list(dict.fromkeys(x for x in lines if not _NOT_THE_ANSWER.search(x)))
+
+
+def _with_hint(why: list[str], case_file: dict[str, Any]) -> list[str]:
+    if any("which is not the reply" in w for w in why):  # a small model repeats this mistake unless it hears which paper is the right one
+        why = [*why, f'In every item of disputed_points, document_id must be "{case_file.get("reply_document_id")}": that is the reply. The other papers only prove our own facts.']
+    return why
+
+
 async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, Any]:
     """Also notes who is working now. _save_full_proposal, called next in the same task, notes the end."""
     case_id, case_file = data["case_id"], data["case_file"]
@@ -223,18 +201,26 @@ async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, An
     _current_run.set(run)
     X.running[case_id] = run
     again = X.again.pop(case_id, {})
-    why = list(again.get("why", ()))
-    if any("which is not the reply" in w for w in why):  # a small model repeats this mistake unless it hears which paper is the right one
-        why.append(f'In every item of disputed_points, document_id must be "{case_file.get("reply_document_id")}": that is the reply. The other papers only prove our own facts.')
-    _refused.set(tuple(why))
+    _refused.set(tuple(_with_hint(list(again.get("why", ())), case_file)))
     run["about"] = case_file.get("reply_document_id") if agent == "negotiation" else case_file.get("incoming_payment_id")
     if agent == "negotiation" and (offer := _offer(case_id, "chosen")):
         # Role D's workflow always asks for a reply. A person chose the offer, so the agent writes a settlement letter for that amount.
         data["task"], data["rule_results"]["settlement_minor"] = "settlement", offer["amount_minor"]
+    if agent == "negotiation" and data["task"] == "reply" and X.ready and X.model_answers:
+        _answering.set(letters.how_to_answer(case_file, [m["text"] for m in _talk(case_id) if m["from"] == "them"]))
     try:
         if agent == "negotiation" and again.get("how") == "plain" and not letters.why_not_plain(case_file):
             return letters.plain(data)
         output = await _run_agent(agent, data)
+        for _ in range(2):  # a letter that breaks a rule of role C2 is written once more, and the model hears why
+            if agent != "negotiation" or output["status"] != "blocked" or not X.model_answers or not (wrong := _what_was_wrong(output["conflicts"])):
+                break
+            _refused.set(tuple(_with_hint(wrong, case_file)))
+            output = await _run_agent(agent, data)
+        if _answering.get() and output["status"] != "blocked":
+            letter = output["proposal"]
+            letter["letter_text"] = letters.tidy(letter["letter_text"])
+            letter["attachment_ids"] = sorted({*letter["attachment_ids"], *letters.named_papers(letter["letter_text"], case_file)})
         return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else output
     finally:  # also when the agent fails or is stopped
         X.running.pop(case_id, None)
@@ -264,7 +250,8 @@ class Extra:
         self.deals: dict[str, dict[str, Any]] = {}        # case_id -> the agreed settlement
         self.injuries: dict[str, dict[str, Any]] = {}     # case_id -> money paid for an injury, kept apart from the claim
         self.opened: dict[str, dict[str, Any]] = {}       # case_id -> the old closed claim it came from (finder.py)
-        self.courts: dict[str, dict[str, Any]] = {}       # case_id -> the last courtroom (court.py)
+        self.warnings: dict[str, dict[str, Any]] = {}     # proposal_id -> what they may say against our letter (before_send.py)
+        self.read: dict[str, list[str]] = {}              # user_id -> the notices this person has read (notices.py)
         self.seals: list[str] = []                        # one for each record of the history (history.py)
         self.ready = False                                # True once the times of the sample cases are final
         self.done: dict[str, list[Any]] = {}              # workflow -> its last finished step and the answer
@@ -485,6 +472,28 @@ async def _prepare_or_drop(s: sample_cases.Sample) -> None:
 
 
 @asynccontextmanager
+async def _temporal(disk: saving.Files | None, continues: bool):
+    """Temporal inside this program, or the container at TEMPORAL_ADDRESS."""
+    address = os.environ.get("TEMPORAL_ADDRESS")
+    if not address:
+        async with await WorkflowEnvironment.start_local(dev_server_database_filename=str(disk.workflows) if disk else None, dev_server_extra_args=saving.FAST_FILE if disk else []) as env:
+            yield env.client
+        return
+    for wait in (*[2] * 20, None):  # the container may still be starting
+        try:
+            client = await Client.connect(address)
+            break
+        except RuntimeError:
+            if wait is None:
+                raise
+            await asyncio.sleep(wait)
+    if not continues:  # the cases start new, so workflows of older data must not go on
+        async for old in client.list_workflows('WorkflowType="RecoveryCaseWorkflow" AND ExecutionStatus="Running"'):
+            await client.get_workflow_handle(old.id).terminate("the cases start new")
+    yield client
+
+
+@asynccontextmanager
 async def lifespan(_: FastAPI):
     STORE.__init__()
     STORE._counter = FIRST_ID
@@ -492,7 +501,7 @@ async def lifespan(_: FastAPI):
     disk = None
     if DATA_DIR:
         worker_code = ROOT / "apps/worker/worker"
-        disk = saving.Files(DATA_DIR, saving.code_version(worker_code / "workflow.py", worker_code / "stages.py", Path(team_fixes.__file__)))
+        disk = saving.Files(DATA_DIR, outside=bool(os.environ.get("TEMPORAL_ADDRESS")), version=saving.code_version(worker_code / "workflow.py", worker_code / "stages.py", Path(team_fixes.__file__)))
     continues = bool(disk and disk.prepare())
     connectors = create_app(X.records, X.systems)
     X.action_log = connectors.state.log
@@ -506,14 +515,16 @@ async def lifespan(_: FastAPI):
     agent_calls.run_agent, rule_inputs.compute = _run_agent_with_case, _compute_with_deal
     set_model_client(ModelForCase())
     activities.CONNECTORS_TRANSPORT = httpx.ASGITransport(app=connectors)
-    async with await WorkflowEnvironment.start_local(dev_server_database_filename=str(disk.workflows) if disk else None, dev_server_extra_args=saving.FAST_FILE if disk else []) as env:
-        X.temporal = env.client
-        async with Worker(env.client, task_queue=X.queue, workflows=[RecoveryCaseWorkflow], activities=activities.ALL, interceptors=[SaveEachStep()]):
-            if not continues:
+    async with _temporal(disk, continues) as client:
+        X.temporal = client
+        async with Worker(client, task_queue=X.queue, workflows=[RecoveryCaseWorkflow], activities=activities.ALL, interceptors=[SaveEachStep()]):
+            if not continues and disk and disk.empty:
+                STORE._cases.clear()  # also the sample claim of role D
+            elif not continues:
                 await asyncio.gather(*(_prepare_or_drop(s) for s in X.samples.values()))
             X.disk, X.ready = disk, True
             _save()
-            if SAMPLE_CASE_ID not in X.started:
+            if SAMPLE_CASE_ID in STORE._cases and SAMPLE_CASE_ID not in X.started:
                 await _start_workflow(SAMPLE_CASE_ID)
             for case_id in waiting:
                 X.starting[case_id] = asyncio.create_task(_start_after_wait(case_id))
@@ -525,7 +536,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(title="RecoverAI temporary local API", lifespan=lifespan)
-app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173"], allow_methods=["GET", "POST"],
+app.add_middleware(CORSMiddleware, allow_origins=[WEB_URL], allow_methods=["GET", "POST"],
                    allow_headers=["Authorization", "Content-Type"])
 
 
@@ -559,12 +570,30 @@ async def _bad_request(_: Request, e: RequestValidationError) -> JSONResponse:
     return _error(400, "invalid_request", f"Please check: {where}.")
 
 
-def signed_in(authorization: str = Header("")) -> User:
+# What each role may do in the whole app. The website shows the same in src/roles.ts. Who approves which decision is role D's rule.
+ADMIN_ONLY_SEES = {"me", "logout", "admin", "history"}      # no claims
+COMPLIANCE_POSTS = {"logout", "cheat"}                      # reads everything and changes nothing. The tricks run on a copy.
+WHO_MAY = {"/claims/import": {"specialist"}, "/cases/{case_id}/details": {"specialist"}, "/finder": {"specialist", "manager"},
+           "/finder/claims": {"specialist", "manager"}, "/finder/{claim_id}/open": {"specialist", "manager"}}
+
+
+def _role_may(role: str, method: str, route: str) -> bool:
+    first = route.split("/")[1]
+    if role == "admin":
+        return first in ADMIN_ONLY_SEES
+    if role == "compliance" and method == "POST":
+        return first in COMPLIANCE_POSTS
+    return role in WHO_MAY.get(route, {role})
+
+
+def signed_in(request: Request, authorization: str = Header("")) -> User:
     """Mock login: the token is 'mock-<user id>', and anyone on this computer can use it. With LOGIN_MODE=password only real tokens work."""
     token = authorization.removeprefix("Bearer ")
     user = USERS.get(login.user_of(token) or "") if PASSWORD_LOGIN else USERS.get(token.removeprefix("mock-")) if token.startswith("mock-") else None
     if user is None or not authorization.startswith("Bearer "):
         raise ApiError(401, "not_signed_in", "Please sign in again.")
+    if not _role_may(user.role, request.method, request.scope["route"].path):
+        raise ApiError(403, "not_allowed", f"This is not part of the work of your role ({user.role}). Nothing was changed.")
     return user
 
 
@@ -741,6 +770,55 @@ async def activity(case_id: str, _: User = Depends(signed_in)):
             "runs": [{**{k: v for k, v in r.items() if k != "about"}, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])]}
 
 
+def _reply_words(case_id: str) -> str | None:
+    """What the other side wrote in the letter that our open answer belongs to."""
+    case_file = STORE.case_file(case_id)
+    p = next((x for x in case_file["proposals"] if x["status"] == "pending" and x["agent"] == "negotiation" and x["output"]["kind"] != "demand"), None)
+    letter = p and _answered_letter(case_file, p)
+    return next((" ".join(q["text"] for q in d["pages"]).strip() for d in case_file["documents"] if d["id"] == letter), None)
+
+
+def _next_step(case_id: str, case_file: dict[str, Any], user: User) -> dict[str, Any] | None:
+    if case_id in X.running or case_id in X.again:
+        return None
+    return next_step.next_step(user, list(USERS.values()), case_file, X.outputs, [e for e in STORE.events if e["case_id"] == case_id], _offer(case_id, "open"), _reply_words(case_id))
+
+
+@app.get("/cases/{case_id}/next")
+async def what_is_next(case_id: str, user: User = Depends(signed_in)):
+    return {"step": _next_step(case_id, _case_file(case_id), user)}
+
+
+async def _notices(user: User) -> list[dict[str, Any]]:
+    rows = []
+    for c in list(STORE._cases):
+        f = STORE.case_file(c)
+        small = {"case": {k: f["case"].get(k) for k in ("id", "owner_id", "stage", "recovered_minor")}, "proposals": [{k: p[k] for k in ("id", "status", "created_at")} for p in f["proposals"]]}
+        rows.append({"file": small, "name": next((p["name"] for p in f["parties"] if p["role"] == "third_party"), None), "step": _next_step(c, f, user),
+                     "limit": rule_inputs.compute(f)["limitation_date"] if f["case"]["stage"] in OPEN_STAGES else None, "closed_at": X.closed.get(c)})
+    read, now = X.read.get(user.id, []), datetime.now(UTC)
+    return await remote.helper("notifications", "/build", {"user_id": user.id, "rows": rows, "read": read, "now": now}, lambda: notices.build(user, rows, read, now))
+
+
+@app.get("/notifications")
+async def my_notices(user: User = Depends(signed_in)):
+    """What this person should know now. PROPOSED by role A."""
+    found = await _notices(user)
+    return {"items": found, "new": sum(not n["read"] for n in found)}
+
+
+class NoticesRead(Strict):
+    ids: list[str] = Field(max_length=500)
+
+
+@app.post("/notifications/read")
+async def notices_read(body: NoticesRead, user: User = Depends(signed_in)):
+    now_there = {n["id"]: n["read"] for n in await _notices(user)}  # ids that are gone are forgotten, so the list cannot grow forever
+    X.read[user.id] = sorted(i for i, read in now_there.items() if read or i in body.ids)
+    _save()
+    return await my_notices(user)
+
+
 async def _insights(case_id: str, user: User) -> dict[str, Any]:
     return insights.build(_case_file(case_id), (await list_proposals(case_id, user))["items"], date.today(), _cautions(case_id))
 
@@ -769,8 +847,10 @@ async def case_report(case_id: str, user: User = Depends(signed_in)):
     except ModuleNotFoundError:
         raise ApiError(503, "not_ready", "The report needs one more package. Close the app and start it again with start-local.cmd.") from None
     events = list(reversed((await list_events(case_id, user))["items"]))
-    pdf = report.build(await get_case(case_id, user), await _insights(case_id, user), (await list_proposals(case_id, user))["items"], await valuation(case_id, user),
-                       await extras(case_id, user), events, _case_file(case_id)["documents"], {u.id: f"{u.name}, {u.role}" for u in USERS.values()}, DECISION_TITLES, datetime.now(UTC))
+    parts = {"case": await get_case(case_id, user), "insights": await _insights(case_id, user), "proposals": (await list_proposals(case_id, user))["items"],
+             "valuation": await valuation(case_id, user), "extras": await extras(case_id, user), "events": events, "documents": _case_file(case_id)["documents"],
+             "people": {u.id: f"{u.name}, {u.role}" for u in USERS.values()}, "decisions": DECISION_TITLES, "now": datetime.now(UTC)}
+    pdf = await remote.helper("letters", "/report", parts, lambda: report.build(**parts))
     return Response(pdf, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="RecoverAI-report-{case_id}.pdf"'})
 
 
@@ -832,12 +912,12 @@ def _with_real_pages(data: bytes) -> bytes:
     return text.encode()
 
 
-def _add_document(case_id: str, data: bytes, content_type: str, doc_type: str, actor: str) -> dict[str, Any]:
+def _add_document(case_id: str, data: bytes, content_type: str, doc_type: str, actor: str, reader: Any = None) -> dict[str, Any]:
     doc_id = STORE._next("D")
     if content_type == "text/plain":
         data = _with_real_pages(data)
     try:
-        pages = [p.model_dump() for p in read_pages(doc_id, data, content_type)]
+        pages = (reader or remote.read_here)(doc_id, data, content_type)
     except (UnsupportedDocumentType, OcrNotAvailable) as e:
         raise ApiError(400, "invalid_request", str(e)) from None
     except Exception:  # a broken or fake file
@@ -858,7 +938,7 @@ async def add_document(case_id: str, file: UploadFile = File(), type: str = Form
     # Reading a scan can take a few seconds, so it runs outside the main loop.
     X.reading[case_id] = X.reading.get(case_id, 0) + 1
     try:
-        row = await asyncio.to_thread(_add_document, case_id, data, (file.content_type or "").split(";")[0].lower(), type, user.id)
+        row = await asyncio.to_thread(_add_document, case_id, data, (file.content_type or "").split(";")[0].lower(), type, user.id, remote.read_pages)
     finally:
         X.reading[case_id] -= 1
     if case_id not in X.started:
@@ -941,10 +1021,15 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
 
 # ------------------------------------------------------------------ the letter check and a new try (PROPOSED by role A)
 
-def _letter_items(p: dict[str, Any], text: str) -> list[dict[str, Any]]:
+def _letter_facts(p: dict[str, Any]) -> dict[str, Any]:
     case_file, letter = STORE.case_file(p["case_id"]), p["output"]
-    return letters.check(text, kind=letter["kind"], amount_minor=letter["amount_minor"], fault_pct=case_file["case"]["third_party_fault_pct"],
-                         documents=case_file["documents"], attached=letter["attachment_ids"])
+    return {"kind": letter["kind"], "amount_minor": letter["amount_minor"], "fault_pct": case_file["case"]["third_party_fault_pct"],
+            "documents": case_file["documents"], "attached": letter["attachment_ids"]}
+
+
+def _letter_items(p: dict[str, Any], text: str) -> list[dict[str, Any]]:
+    """The check before an approval. It always runs here: an approval must not depend on another service."""
+    return letters.check(text, **_letter_facts(p))
 
 
 class LetterText(Strict):
@@ -957,8 +1042,49 @@ async def check_letter(proposal_id: str, body: LetterText, _: User = Depends(sig
     p = _find_proposal(proposal_id)
     if p["agent"] != "negotiation" or not p["output"]:
         raise ApiError(409, "conflict", "This suggestion is not a letter.")
-    better = letters.fixed(body.text)
-    return {"items": _letter_items(p, body.text), "fixed": better if better != body.text else None}
+    facts = _letter_facts(p)
+    return await remote.helper("letters", "/check", {"text": body.text, **facts}, lambda: letters.look(body.text, **facts))
+
+
+def _conflicts_of_prove(f: dict[str, Any]) -> list[str]:
+    done = [p for p in f["proposals"] if p["agent"] == "liability" and X.outputs[p["id"]]["status"] != "blocked"]
+    return X.outputs[done[-1]["id"]]["conflicts"] if done else []
+
+
+def _prepared_warning(f: dict[str, Any]) -> dict[str, Any] | None:
+    case_id = f["case"]["id"]
+    text = before_send_cases.TEXTS.get(case_id)
+    if found := X.opened.get(case_id):
+        text = before_send_cases.for_found_claim(found["documents"], finder.read(f["documents"][0]["pages"][0]["text"])["quote"].rstrip("."))
+    return text and before_send.prepared(f, text)
+
+
+_asking: dict[str, asyncio.Lock] = {}
+
+
+@app.post("/proposals/{proposal_id}/before-send")
+async def before_you_send(proposal_id: str, _: User = Depends(signed_in)):
+    """What the other side may say against our first letter. Asked once, and again only after a new paper. It decides nothing."""
+    p = _find_proposal(proposal_id)
+    if p["agent"] != "negotiation" or p["status"] != "pending" or p["output"].get("kind") != "demand":
+        raise ApiError(409, "conflict", "This is only for a first letter that waits for a decision.")
+    async with _asking.setdefault(proposal_id, asyncio.Lock()):  # two open windows must not ask twice
+        f = _case_file(p["case_id"])
+        last = X.warnings.get(proposal_id)
+        if last and last["papers"] == len(f["documents"]):
+            return last
+        found, name, problem = None, PreparedAnswers.name, "no AI model is connected"
+        if MODEL_CONNECTED and X.model_answers:
+            model = ConnectedModel()
+            try:
+                found, name = await before_send.ask(f, model, conflicts=_conflicts_of_prove(f)), model.name
+            except ModelError as e:
+                problem = str(e)
+        found = found or _prepared_warning(f)
+        if not found:
+            raise ApiError(503, "no_model", f"This check did not work: {problem}. You can still decide about the letter.")
+        X.warnings[proposal_id] = {**found, "model": name, "made_at": _z(datetime.now(UTC).isoformat()), "papers": len(f["documents"])}
+        return X.warnings[proposal_id]
 
 
 class TryAgain(Strict):
@@ -966,15 +1092,11 @@ class TryAgain(Strict):
     how: Literal["agent", "plain"]
 
 
-_NOT_THE_ANSWER = re.compile(r"AI model|agent failed", re.IGNORECASE)  # a problem of the connection, not of what the agent wrote
-
-
 def _why_refused(p: dict[str, Any]) -> list[str]:
     if p["status"] == "rejected":
         reasons = [a.reason for a in X.records.approvals.values() if a.proposal_id == p["id"]]
         return [f"A person rejected it and wrote: {r}" for r in reasons]
-    lines = [re.sub(r"^blocked: (attempt \d+: )?", "", c) for c in X.outputs[p["id"]]["conflicts"]]
-    return list(dict.fromkeys(x for x in lines if not _NOT_THE_ANSWER.search(x)))
+    return _what_was_wrong(X.outputs[p["id"]]["conflicts"])
 
 
 async def _wake_again(case_id: str, asked: dict[str, Any]) -> None:
@@ -1239,7 +1361,7 @@ async def reporting_table(table: Literal["cases", "decisions", "payments", "agen
 
 @app.get("/other-side", response_class=HTMLResponse)
 async def other_side():
-    return HTMLResponse((Path(__file__).parent / "other_side.html").read_text(encoding="utf-8"),
+    return HTMLResponse((Path(__file__).parent / "other_side.html").read_text(encoding="utf-8").replace("http://localhost:5173", WEB_URL),
                         headers={"X-Frame-Options": "DENY"})
 
 
@@ -1264,20 +1386,35 @@ def _still_open(case_file: dict[str, Any]) -> int:
     return (case_file["case"]["recoverable_minor"] or 0) - unsettled
 
 
-def _other_sides_view(case_id: str, letters_in: list[dict[str, Any]]) -> dict[str, Any]:
-    """One case as the other side sees it: both sides' letters, and the payments. Nothing about our own work."""
+def _sent_letters() -> list[dict[str, Any]]:
+    return [{"case_id": _letter_case(m), "type": m["action_type"], "text": m["payload"]["letter_text"], "attached": m["payload"]["attachment_ids"],
+             "amount_minor": m["payload"]["amount_minor"], "received_at": _z(m["received_at"])} for m in X.systems.mailbox.received]
+
+
+def _talk(case_id: str) -> list[dict[str, Any]]:
+    """Both sides' letters and the payments, oldest first. `from` is as the other side sees it: `them` is us."""
     case_file = STORE.case_file(case_id)
-    case, party = case_file["case"], next((p for p in case_file["parties"] if p["role"] == "third_party"), {})
     documents, offers = {d["id"]: d for d in case_file["documents"]}, {o.get("document_id"): o for o in case_file["offers"]}
-    talk = [{"from": "them", "kind": x["type"], "text": x["text"], "amount_minor": x["amount_minor"], "at": x["received_at"]} for x in letters_in]
+    talk = [{"from": "them", "kind": x["type"], "text": x["text"], "amount_minor": x["amount_minor"], "at": x["received_at"], "document_id": None,
+             "attached": [{"id": d, "type": documents[d]["type"]} for d in x["attached"] if d in documents]} for x in _sent_letters() if x["case_id"] == case_id]
     for e in STORE.events:
         if e["case_id"] == case_id and e["action"] == "document_added" and e["actor"] == "other_side" and (d := documents.get(e["details"]["document_id"])):
             offer = offers.get(d["id"])
-            talk.append({"from": "us", "kind": "offer" if offer else "reply", "text": "\n".join(p["text"] for p in d["pages"]), "amount_minor": offer and offer["amount_minor"], "at": _z(e["created_at"])})
-    talk += [{"from": "us", "kind": "payment", "text": "", "amount_minor": p["amount_minor"], "at": _z(p.get("created_at") or STARTED)} for p in case_file["payments"]]
-    talk.sort(key=lambda m: datetime.fromisoformat(m["at"]))
+            talk.append({"from": "us", "kind": "offer" if offer else "reply", "text": "\n".join(p["text"] for p in d["pages"]), "amount_minor": offer and offer["amount_minor"], "at": _z(e["created_at"]), "document_id": d["id"], "attached": []})
+    talk += [{"from": "us", "kind": "payment", "text": "", "amount_minor": p["amount_minor"], "at": _z(p.get("created_at") or STARTED), "document_id": None, "attached": []} for p in case_file["payments"]]
+    return sorted(talk, key=lambda m: datetime.fromisoformat(m["at"]))
+
+
+def _other_sides_view(case_id: str) -> dict[str, Any]:
+    """One case as the other side sees it. Nothing about our own work."""
+    case_file, talk = STORE.case_file(case_id), _talk(case_id)
+    case, party = case_file["case"], next((p for p in case_file["parties"] if p["role"] == "third_party"), {})
+    last = next((m for m in reversed(talk) if m["kind"] != "payment"), None)
+    just_wrote = bool(last and last["document_id"]) and (datetime.now(UTC) - datetime.fromisoformat(last["at"])).total_seconds() < 10 \
+        and not any(r.get("about") == last["document_id"] for r in X.runs.get(case_id, []))  # the agent starts a moment after the letter arrives
+    answering = just_wrote or case_id in X.running or case_id in X.again or any(p["status"] == "pending" and p["agent"] == "negotiation" for p in case_file["proposals"])
     state = "done" if case["stage"] in ("closed", "stopped") else "theirs" if talk[-1]["from"] == "us" else "yours"
-    return {"case_id": case_id, "name": party.get("name") or "The other side", "insurer": party.get("insurer"), "state": state,
+    return {"case_id": case_id, "name": party.get("name") or "The other side", "insurer": party.get("insurer"), "state": state, "answering": answering,
             "open_minor": max(_still_open(case_file), 0), "paid_minor": case["recovered_minor"] or 0, "talk": talk}
 
 
@@ -1288,15 +1425,38 @@ def _letter_case(message: dict[str, Any]) -> str:
 
 @app.get("/other-side/inbox")
 async def inbox():
-    letters = [{"case_id": _letter_case(m), "type": m["action_type"], "text": m["payload"]["letter_text"],
-                "amount_minor": m["payload"]["amount_minor"], "received_at": _z(m["received_at"])} for m in X.systems.mailbox.received]
-    letters.sort(key=lambda x: x["received_at"], reverse=True)
-    by_case: dict[str, list[dict[str, Any]]] = {}
-    for x in letters:
-        by_case.setdefault(x["case_id"], []).append(x)
-    views = [_other_sides_view(case_id, sent) for case_id, sent in by_case.items()]
+    sent = sorted(_sent_letters(), key=lambda x: x["received_at"], reverse=True)
+    views = [_other_sides_view(case_id) for case_id in dict.fromkeys(x["case_id"] for x in sent)]
     views.sort(key=lambda v: v["talk"][-1]["at"], reverse=True)
-    return {**_page(letters), "cases": sorted(views, key=lambda v: v["state"] == "done")}  # finished ones last
+    return {**_page(sent), "cases": sorted(views, key=lambda v: v["state"] == "done")}  # finished ones last
+
+
+@app.get("/other-side/papers/{document_id}")
+async def attached_paper(document_id: str):
+    """Only a paper that went out with a letter. The other side cannot open anything else."""
+    if not any(document_id in x["attached"] for x in _sent_letters()):
+        raise ApiError(404, "not_found", "This paper was not sent to you.")
+    paper = await document_content(document_id, USERS["U-1"])
+    if paper.media_type == "text/plain":
+        paper.headers["content-type"] = "text/plain; charset=utf-8"
+    return paper
+
+
+def _answered_letter(case_file: dict[str, Any], p: dict[str, Any]) -> str | None:
+    """The letter of the other side that this suggestion answers."""
+    run = next((r for r in X.runs.get(p["case_id"], []) if r["proposal_id"] == p["id"]), {})
+    if run.get("about"):
+        return run["about"]
+    before = [m["document_id"] for m in _talk(p["case_id"]) if m["document_id"] and datetime.fromisoformat(m["at"]) <= datetime.fromisoformat(p["created_at"])]
+    return before[-1] if before else None
+
+
+@app.get("/cases/{case_id}/letters")
+async def case_letters(case_id: str, _: User = Depends(signed_in)):
+    """The talk with the other side as our own people see it, and which letter each of our answers belongs to. PROPOSED by role A."""
+    case_file = _case_file(case_id)
+    answers = {p["id"]: _answered_letter(case_file, p) for p in case_file["proposals"] if p["agent"] == "negotiation" and p["output"].get("kind") in ("reply", "settlement")}
+    return {"talk": [{**m, "from": "us" if m["from"] == "them" else "them"} for m in _talk(case_id)], "answers": answers}
 
 
 # Same actions as the webhooks, without the secret, so the demo page never holds it.
@@ -1351,7 +1511,7 @@ async def case_papers(case_id: str, _: User = Depends(signed_in)):
     return {"case_id": case_id, "items": (rows := desk.papers(f, checked)), "here": sum(r["here"] for r in rows), "total": len(rows)}
 
 
-# ------------------------------------------------------------------ missed money, replay, courtroom, cheating (PROPOSED by role A)
+# ------------------------------------------------------------------ missed money, replay, cheating (PROPOSED by role A)
 
 @app.get("/finder")
 async def finder_overview(_: User = Depends(signed_in)):
@@ -1386,36 +1546,6 @@ async def finder_open(claim_id: str, user: User = Depends(signed_in)):
 async def case_replay(case_id: str, _: User = Depends(signed_in)):
     """The accident as a drawing, made from the words in the papers. `replay` is null when they do not say enough."""
     return {"case_id": case_id, "replay": replay.build(_case_file(case_id))}
-
-
-@app.get("/cases/{case_id}/court")
-async def last_court(case_id: str, _: User = Depends(signed_in)):
-    f = _case_file(case_id)
-    last = X.courts.get(case_id)
-    return {"case_id": case_id, "court": last and {**last, "papers_added": len(f["documents"]) > last["papers"]}}
-
-
-@app.post("/cases/{case_id}/court", status_code=201)
-async def hold_court(case_id: str, _: User = Depends(signed_in)):
-    f = _case_file(case_id)
-    if not f["documents"]:
-        raise ApiError(409, "conflict", "Add a document first. The lawyers need papers to argue about.")
-    model = ModelForCase()
-    _current_case.set(case_id)
-    if model.name == PreparedAnswers.name:
-        text = court_cases.COURT.get(case_id)
-        if found := X.opened.get(case_id):
-            text = court_cases.for_found_claim(found["documents"], finder.read(f["documents"][0]["pages"][0]["text"])["quote"].rstrip("."))
-        if not text:
-            raise ApiError(503, "no_model", "The courtroom needs the AI model for this claim, and it does not answer. The sample claims work without it.")
-        held = court.prepared(f, text)
-    else:
-        try:
-            held = await court.argue(f, model)
-        except ModelError as e:
-            raise ApiError(503, "no_model", f"{e}.") from None
-    X.courts[case_id] = {**held, "model": model.name, "held_at": _z(datetime.now(UTC).isoformat()), "papers": len(f["documents"])}
-    return await last_court(case_id, _)
 
 
 @app.get("/cases/{case_id}/what-if")
@@ -1531,11 +1661,11 @@ async def admin_overview(user: User = Depends(signed_in)):
                      {"name": "Agents start after the last document", "value": f"{START_WAIT_SECONDS:g} seconds"},
                      {"name": "Largest file", "value": f"{MAX_FILE_BYTES // 1024 // 1024} MB"}],
         "services": [{"name": "API", "ok": True, "note": "Answered this request."},
-                     {"name": "Workflow", "ok": bool(workflow), "note": f"{len(X.started | set(X.samples))} cases started." if workflow else "It does not answer."},
+                     {"name": "Workflow", "ok": bool(workflow), "note": f"{len(X.started | (set(X.samples) & set(STORE._cases)))} cases started." if workflow else "It does not answer."},
                      {"name": "AI model", "ok": X.model_answers, "note": "It answers." if X.model_answers else
                       "It does not answer. Sample claims still work, new claims do not." if MODEL_CONNECTED else "None is set. Sample claims still work, new claims do not."},
                      {"name": "Letters", "ok": True, "note": f"{len(X.systems.mailbox.received)} sent to the demo inbox."},
-                     {"name": "Documents", "ok": True, "note": f"{documents} saved on this computer. They are still here after a restart." if X.disk else f"{documents} kept in memory. They are lost when the API stops."}]}
+                     {"name": "Documents", "ok": True, "note": f"{documents} saved on this computer. They are still here after a restart." if X.disk else f"{documents} kept in memory. They are lost when the API stops."}, *await remote.status()]}
 
 
 @app.get("/health")
@@ -1545,7 +1675,8 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
-    DATA_DIR = Path(__file__).parent / "data"
+    DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
     print("AI model:", "connected" if MODEL_CONNECTED else "none, using prepared answers for the sample cases only")
-    print("The other side (inbox, reply, pay): http://localhost:8000/other-side")
-    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="warning")
+    if not remote.on():  # in Docker the website shows this page
+        print("The other side (inbox, reply, pay): http://localhost:8000/other-side")
+    uvicorn.run(app, host=os.environ.get("API_HOST", "127.0.0.1"), port=int(os.environ.get("API_PORT", "8000")), log_level="warning", loop=EVENT_LOOP)

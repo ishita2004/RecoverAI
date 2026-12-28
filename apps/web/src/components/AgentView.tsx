@@ -34,6 +34,30 @@ export function summary(p: Proposal, agreedPct?: number | null): string {
   }
 }
 
+const FACTS = 3, PAPERS = 3; // More than this does not fit in a box. The full list is in the suggestion below.
+
+/** What an agent found and the papers it took that from. Nothing for a blocked agent. */
+function Found({ p, types, wide }: { p: Proposal; types: Map<string, string>; wide: boolean }) {
+  const out = p.output;
+  if (out.status === 'blocked') return null;
+  if (out.agent === 'payment') return <span className="agent-from">Fixed rules compared the payment with our letter</span>;
+  const all = [...new Map(out.evidence.map((e) => [e.fact, e])).values()];
+  // One fact of every paper first, so the box does not show the same paper three times.
+  const first = all.filter((e, i) => all.findIndex((x) => x.document_id === e.document_id) === i);
+  const facts = [...first, ...all.filter((e) => !first.includes(e))];
+  const paper = (id: string) => <>{words(types.get(id) ?? 'document')} <span className="id">{id}</span></>;
+  const reason = out.agent === 'valuation' ? /^.*?[.](?=\s|$)/s.exec(out.proposal.explanation)?.[0] ?? out.proposal.explanation : null;
+  if (wide) return <>
+    {reason && <span className="agent-found">{reason}</span>}
+    {facts.length > 0 && <span className="agent-facts"><span className="reading-title">{out.agent === 'negotiation' ? 'Facts in the letter' : out.agent === 'valuation' ? 'Facts it looked at' : 'What it found'}</span>
+      {facts.slice(0, FACTS).map((e) => <span className="agent-fact" key={e.fact}>{e.fact}<small>{paper(e.document_id)}, page {e.page}</small></span>)}
+      {facts.length > FACTS && <span className="reading-title">and {facts.length - FACTS} more below</span>}</span>}</>;
+  const papers = [...new Set(facts.map((e) => e.document_id))];
+  return <>
+    {(reason ?? facts[0]?.fact) && <span className="agent-found">{reason ?? facts[0].fact}</span>}
+    <span className="agent-from">{papers.length ? <>From{papers.slice(0, PAPERS).map((id) => <span key={id}>{paper(id)}</span>)}{papers.length > PAPERS && <span>and {papers.length - PAPERS} more</span>}</> : 'No quote from a paper'}</span></>;
+}
+
 /** What the case itself tells us about a finished step when its suggestion is not in the list. */
 function fromCase(agent: Agent, c: CaseDetail): string {
   const name = c.parties.find((p) => p.role === 'third_party')?.name;
@@ -119,7 +143,9 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
                 : c.stage === 'negotiate' && sent ? ['Waiting for the other side', 'The agents start again when they reply or pay.']
                   : !proposals.length && at === 0 ? ['The agents are ready', 'They start soon after a document is added.']
                     : ['No agent is working now', `The case is at ${stepName(c.stage)}.`];
+  const types = new Map(runs.flatMap((r) => r.documents.map((d) => [d.id, d.type] as const)));
   const prepared = proposals.some((p) => /mock|prepared|sample/i.test(p.versions.model));
+  const byModel = proposals.findLast((p) => p.agent === 'negotiation' && /^(gpt|claude|recoverai|qwen|llama)/i.test(p.versions.model))?.versions.model;
 
   return <section className="panel agents" tabIndex={-1} aria-label="The six agents">
     <div className="agents-head">
@@ -130,9 +156,11 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
     <ol className={`relay ${playing ? 'replaying' : ''}`} style={{ '--cols': ORDER.map((a) => (a === wide ? 'minmax(0,2.4fr)' : 'minmax(0,1fr)')).join(' ') } as CSSProperties}>
       {cells.map(({ agent, state, run, p, text }, i) => {
         const working = state === 'working';
-        const docs = working ? (playing ?? live)!.documents : wide === agent ? run?.documents ?? [] : [];
+        const docs = working ? (playing ?? live)!.documents : [];
         const time = !working && run ? took(run) + (run.documents.length ? `, read ${count(run.documents)}` : '') : null;
+        const from = p && state !== 'waiting' && p.output.status !== 'blocked' ? [...new Set(p.output.evidence.map((e) => `${words(types.get(e.document_id) ?? 'document')} ${e.document_id}`))].join(', ') : '';
         const isShown = !!p && p.id === shown?.id;
+        const found = p && !working && state !== 'waiting' ? p : undefined; // A replay shows it once the agent is done.
         const inside = <>
           <span className="node" aria-hidden="true"><svg viewBox="0 0 28 28"><path d={ICONS[state]} /></svg></span>
           <span className="agent-name">{AGENTS[agent]}</span>
@@ -140,15 +168,16 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
             ? <Clock key={replay!.step} since={replay!.since} speed={Math.max(1, (Date.parse(playing.finished_at) - Date.parse(playing.started_at)) / (REPLAY_MS * 0.8))} max={Date.parse(playing.finished_at) - Date.parse(playing.started_at)} />
             : <Clock since={Date.parse(live!.started_at)} />}</span>}</span>
           <span className="agent-text">{text}</span>
-          {docs.length > 0 && <span className="reading"><span className="reading-title">{working ? `Reading ${count(docs)}` : `Read ${count(docs)} in ${took(run!)}`}</span>
+          {found && <Found p={found} types={types} wide={wide === agent} />}
+          {docs.length > 0 && <span className="reading"><span className="reading-title">Reading {count(docs)}</span>
             {docs.slice(0, 4).map((d, n) => <span className="reading-doc" key={d.id} style={{ '--n': n } as CSSProperties}><span>{words(d.type)}</span> <span className="id">{d.id}</span></span>)}
             {docs.length > 4 && <span className="reading-title">and {docs.length - 4} more</span>}</span>}
           {time && !docs.length && <span className="agent-time">{time}</span>}
         </>;
         return <li key={agent} className={`agent ${state} ${wide === agent ? 'wide' : ''}`} aria-current={i === at ? 'step' : undefined}>
-          {p ? <button className="agent-box" aria-pressed={isShown} aria-label={`${AGENTS[agent]} agent, ${STATES[state].toLowerCase()}. ${text}.${time ? ` ${time}.` : ''}`} onClick={() => { setReplay(null); onShow(p.id); }}>{inside}</button>
+          {p ? <button className="agent-box" aria-pressed={isShown} aria-label={`${AGENTS[agent]} agent, ${STATES[state].toLowerCase()}. ${text}.${from ? ` From ${from}.` : ''}${time ? ` ${time}.` : ''}`} onClick={() => { setReplay(null); onShow(p.id); }}>{inside}</button>
             : <div className="agent-box">{inside}</div>}</li>;
       })}</ol>
-    {prepared && <p className="muted small agents-note">Sample answers, prepared in advance. No AI model wrote them.</p>}
+    {prepared && <p className="muted small agents-note">Sample answers, prepared in advance. {byModel ? `Only the Ask agent’s answers to the other side were written now, by the AI model ${byModel}.` : 'No AI model wrote them.'}</p>}
   </section>;
 }

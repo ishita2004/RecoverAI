@@ -1,13 +1,14 @@
-"""The search for missed money, the accident replay, the courtroom and the cheating page."""
+"""The search for missed money, the accident replay, the box "Before you send" and the cheating page."""
 
+import re
 from collections import Counter
 from datetime import date, timedelta
 
 import pytest
 from fastapi.testclient import TestClient
 
-import court
-import court_cases
+import before_send
+import before_send_cases
 import finder
 import history
 import replay
@@ -63,10 +64,11 @@ def test_a_found_claim_goes_all_the_way_to_a_letter(client):
         assert opened.status_code == 201, opened.text
         case = opened.json()["id"]
         assert decide(client, pending(client, "fault_split", case)).status_code == 201
-        letter = pending(client, "demand_issue", case)["output"]["proposal"]
+        waiting = pending(client, "demand_issue", case)
+        letter = waiting["output"]["proposal"]
         assert letter["amount_minor"] == found["up_to_minor"] and found["quote"].rstrip(".") in letter["letter_text"]
-        held = post(client, f"/cases/{case}/court").json()["court"]
-        assert not [t for t in held["turns"] if t["struck"]] and held["judge"]["stronger"] == ("us" if police else "even")
+        warning = post(client, f"/proposals/{waiting['id']}/before-send").json()
+        assert warning["source"]["fact"] and ("Nobody independent" in warning["say"]) != police
         assert get(client, f"/cases/{case}/replay")["replay"]
         assert get(client, "/finder")["opened"][found["claim_id"]] == case
         assert post(client, f"/finder/{found['claim_id']}/open").status_code == 409
@@ -145,43 +147,66 @@ def test_the_police_count_more_than_a_statement():
     assert replay.build(f) is None
 
 
-# ------------------------------------------------------------------ the courtroom
+# ------------------------------------------------------------------ before you send
 
 def test_every_prepared_quote_is_real(client):
-    assert set(court_cases.COURT) == set(KINDS)
+    assert set(before_send_cases.TEXTS) == set(KINDS)
     for case in KINDS:
-        assert get(client, f"/cases/{case}/court")["court"] is None or case in server.X.courts
-        held = post(client, f"/cases/{case}/court").json()["court"]
-        assert [t for t in held["turns"] if t["struck"]] == [], case
-        assert held["judge"]["stronger"] in court.SIDES and held["papers_added"] is False
+        found = before_send.prepared(server.STORE.case_file(case), before_send_cases.TEXTS[case])
+        assert found["say"] and found["source"]["fact"], case
+
+
+def test_it_is_only_for_a_first_letter_that_waits(client):
+    letters_waiting = [p for c in KINDS for p in server.STORE.case_file(c)["proposals"] if p["status"] == "pending" and p["agent"] == "negotiation" and p["output"].get("kind") == "demand"]
+    for p in letters_waiting:
+        assert post(client, f"/proposals/{p['id']}/before-send").json()["say"]
+    other = next(p for c in KINDS for p in server.STORE.case_file(c)["proposals"] if p["agent"] == "liability")
+    assert post(client, f"/proposals/{other['id']}/before-send").status_code == 409
 
 
 class Model:
+    """Labels by the words of a sentence. `holds` is its answer in the second check."""
     name = "test-model"
 
-    def __init__(self, judge="us"):
-        self.judge, self.asked = judge, []
+    def __init__(self, labels, holds="A", skip=False):
+        self.labels, self.holds, self.skip, self.checked = labels, holds, skip, []
 
     async def complete_json(self, prompt_id, system, user):
-        self.asked.append((prompt_id, user))
-        if "judge" in prompt_id:
-            return {"stronger": self.judge, "why": "Clear.", "weak_point": "Old.", "fix": "A photo."}
-        real = {"say": "It was standing still.", "document_id": "D-383", "page": 2, "quote": "Vehicle 1 was standing still at the red signal"}
-        return {"arguments": [real, {**real, "say": "Invented words.", "quote": "The truck driver was drunk and slept"}, {**real, "document_id": "D-999"}, real]}
+        if prompt_id == "before-send-check-1":
+            self.checked.append(user)
+            return {"answer": self.holds}
+        lines = re.findall(r"^(\d+)\. \[.*?\] (.*)$", user, re.M)
+        return {"labels": {} if self.skip else {n: next((x for words, x in self.labels.items() if words in text), "normal") for n, text in lines}}
+
+
+def a_case(kind="police_report", text="Vehicle 1 was too fast.\nVehicle 2 did not stop.", limit=None):
+    page = {"document_id": "D-1", "page": 1, "text": text}
+    return {"case": {"id": "C-1", "claim_id": "CL-1", "stage": "demand", "limitation_date": limit}, "parties": [], "documents": [{"id": "D-1", "case_id": "C-1", "storage_key": "x", "checksum": "x", "type": kind, "pages": [page]}],
+            "claim": {"id": "CL-1", "loss_type": "motor_damage", "loss_date": "2024-01-01", "jurisdiction": "DEMO", "paid_minor": 1, "deductible_minor": 0, "salvage_minor": 0}}
 
 
 @pytest.mark.anyio
-async def test_an_invented_argument_is_struck_out_and_the_judge_never_hears_it():
-    file = server.sample_cases.all_cases(TODAY)[0]
-    documents = [{"id": file.document_id(i), "case_id": file.id, "storage_key": "x", "checksum": "x", "type": k, "pages": [{"document_id": file.document_id(i), "page": n, "text": t} for n, t in enumerate(p, 1)]} for i, (k, p) in enumerate(file.documents, 1)]
-    case_file = {"case": {"id": file.id, "claim_id": "CL-1", "stage": "demand"}, "claim": {"id": "CL-1", "loss_type": "motor_damage", "loss_date": "2024-01-01", "jurisdiction": "DEMO", "paid_minor": 1, "deductible_minor": 0, "salvage_minor": 0},
-                 "parties": [], "documents": documents}
-    model = Model()
-    held = await court.argue(case_file, model)
-    assert [(t["part"], bool(t["struck"])) for t in held["turns"]] == [(p, s) for p in ("opening", "attack") for s in (False, True, True)] + [("answer", False)]
-    assert "Invented words" not in model.asked[-1][1] and "standing still" in model.asked[-1][1]
+async def test_only_a_real_sentence_that_passes_the_second_check_is_shown():
+    fast = {"too fast": "mistake_A", "did not stop": "mistake_B"}
+    found = await before_send.ask(a_case(), Model(fast), TODAY)
+    assert found["source"] == {"document_id": "D-1", "page": 1, "fact": "Vehicle 1 was too fast."} and "part of the fault" in found["weak_point"]
+    assert (await before_send.ask(a_case(), Model(fast, holds="B"), TODAY))["say"] is None        # the second check does not agree
+    assert (await before_send.ask(a_case(), Model({"did not stop": "mistake_B"}), TODAY))["say"] is None  # their mistake helps us
+    two = await before_send.ask(a_case(), Model({}), TODAY, ["Witness 2 gives a different signal colour"])  # found by the Prove agent
+    assert two["weak_point"] == "Witness 2 gives a different signal colour" and two["source"] is None
     with pytest.raises(server.ModelError):
-        await court.argue(case_file, Model(judge="100% us"))
+        await before_send.ask(a_case(), Model({}, skip=True), TODAY)
+
+
+@pytest.mark.anyio
+async def test_our_own_words_are_never_used_against_us_and_dates_come_from_the_rules():
+    own = await before_send.ask(a_case("claim_notes"), Model({"too fast": "mistake_A"}), TODAY)
+    assert own["source"] is None and "Nobody independent" in own["say"]                          # only our side's word: found without AI
+    late = await before_send.ask(a_case(limit=(TODAY + timedelta(days=25)).isoformat()), Model({}), TODAY)
+    assert "25 days left" in late["weak_point"] and late["source"] is None
+    insurer = Model({"insured with": "same_insurer_or_business"})
+    assert (await before_send.ask(a_case("claim_notes", "The other driver is insured with Demo Motor."), insurer, TODAY))["source"] is None
+    assert (await before_send.ask(a_case("claim_notes", "The other driver is also insured with us."), insurer, TODAY))["source"]
 
 
 @pytest.fixture

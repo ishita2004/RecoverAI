@@ -40,7 +40,10 @@ class PretendModel(BaseHTTPRequestHandler):
         evidence = [{"document_id": found[1], "page": 1, "fact": "The van driver failed to stop"}] if found else []
         if "Draft a" in text or "The other side has replied" in text:
             fact = re.search(r'"id": "(F-\d+)"', text)[1]
-            answer = {"letter_body": "The van driver failed to stop. Please pay {{amount}}.", "fact_ids": [fact], "disputed_points": [{"point": "The light", "document_id": "D-1", "page": 1}] if MODE.get("wrong_paper") else []}
+            wrong = MODE.get("wrong_paper")
+            if wrong and wrong is not True:
+                MODE["wrong_paper"] -= 1
+            answer = {"letter_body": "The van driver failed to stop. Please pay {{amount}}.", "fact_ids": [fact], "disputed_points": [{"point": "The light", "document_id": "D-1", "page": 1}] if wrong else []}
         elif "which would let the insurer recover" in text:
             answer = {"recovery_flag": True, "third_party_name": "K. Example", "reason": "The van driver failed to stop.", "evidence": evidence, "conflicts": []}
         elif "Decide whether the insurer may recover" in text:
@@ -209,3 +212,56 @@ def test_a_setting_keeps_the_samples_on_the_prepared_answers(client, monkeypatch
     assert model.name == server.PreparedAnswers.name
     server._current_case.set("C-9999")
     assert model.name == "pretend-model"  # a new claim still uses the model
+
+
+def letters_of(client, case):
+    return get(client, f"/cases/{case}/letters")
+
+
+def test_the_model_answers_what_the_other_side_really_wrote_also_in_a_sample_case(client, monkeypatch):
+    monkeypatch.setenv("MODEL_FOR_SAMPLES", "no")                              # the first letters stay prepared, but an answer never is
+    case = "C-1050"
+    assert not any(case in text for text in ASKED)
+    other(client, "reply", case_id=case, text="Please send us the police report.")
+    p = pending(client, "reply_issue", case)
+    asked = json.loads(ASKED[-1])["messages"][1]["content"]
+    assert p["versions"]["model"] == "pretend-model" and "Please send us the police report." in asked
+    assert "## How to answer" in asked and "the police report" in asked.split("Papers that can go")[1] and "Our last letter" in asked
+    seen = letters_of(client, case)
+    mine = next(m for m in seen["talk"] if m["document_id"] == seen["answers"][p["id"]])
+    assert mine["from"] == "them" and mine["text"] == "Please send us the police report."
+    step = client.get(f"/cases/{case}/next", headers=as_user(1)).json()["step"]
+    assert step["they_wrote"] == "Please send us the police report." and step["title"].startswith("They replied")
+    side = lambda: next(c for c in client.get("/other-side/inbox").json()["cases"] if c["case_id"] == case)  # noqa: E731
+    assert side()["answering"]                                                 # they wait until a person approves our answer
+    paper = p["output"]["proposal"]["attachment_ids"][0]
+    letter = p["output"]["proposal"]
+    assert decide(client, p, decision="change", changed={**letter, "letter_text": f"Dear Sir or Madam, it is attached ({paper}, page 1). Please pay ₹2,45,000. Yours faithfully, Recovery team"}, reason="Shorter").status_code == 201
+    for _ in range(100):
+        if side()["talk"][-1]["kind"] == "send_reply":
+            break
+        time.sleep(0.05)
+    last = side()["talk"][-1]
+    assert not side()["answering"] and [a["id"] for a in last["attached"]] == [paper]
+    assert client.get(f"/other-side/papers/{paper}").status_code == 200        # what we sent can be opened
+    others = [d["id"] for d in server.STORE.case_file(case)["documents"] if d["id"] not in {a["id"] for m in side()["talk"] for a in m["attached"]}]
+    assert others and all(client.get(f"/other-side/papers/{d}").status_code == 404 for d in others)  # nothing else
+
+
+def test_an_amount_of_the_other_side_never_reaches_the_model(client):
+    case = "C-1050"
+    other(client, "offer", case_id=case, text="We offer Rs 10,000, the fault is 50% yours.", amount_minor=1000000)
+    p = pending(client, "reply_issue", case)
+    asked = json.loads(ASKED[-1])["messages"][1]["content"]
+    assert "10,000" not in asked and "50%" not in asked and "We offer a lower amount, the fault is another share yours." in asked
+    assert "We offer Rs 10,000" in next(m["text"] for m in letters_of(client, case)["talk"] if m["kind"] == "offer")  # a person sees the real words
+    reject(client, p, "x")
+
+
+def test_a_blocked_letter_is_corrected_by_itself(client):
+    case, before = "C-1050", len(ASKED)
+    MODE["wrong_paper"] = 2                                                    # wrong twice, right the third time
+    other(client, "reply", case_id=case, text="Why should we pay?")
+    p = pending(client, "reply_issue", case)
+    assert len(ASKED) - before >= 3 and "Your last answer was not used" in ASKED[-1] and p["output"]["status"] == "needs_review"
+    reject(client, p, "x")

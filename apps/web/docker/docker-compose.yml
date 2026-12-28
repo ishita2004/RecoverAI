@@ -1,0 +1,100 @@
+# RecoverAI in 12 containers. PROPOSED by role A for the demo. Start it with ..\start-docker.cmd. See README.md.
+# Only the website and the Temporal page can be opened from this computer. Everything else talks on the inside network.
+name: recoverai-demo
+
+x-program: &program
+  image: recoverai-demo/api:local
+  restart: on-failure
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+# No value here: Docker takes it from the .env file. Only the containers that ask the AI model get the key.
+x-model: &model
+  MODEL_BASE_URL:
+  MODEL_NAME:
+  MODEL_API_KEY:
+  MODEL_TIMEOUT_SECONDS:
+  MODEL_HTTP_RETRIES:
+
+x-agent: &agent
+  <<: *program
+  command: [uvicorn, "services.agent:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
+
+services:
+  # ---- the main parts
+  web:
+    image: recoverai-demo/web:local
+    build: {context: ../../.., dockerfile: apps/web/docker/web.Dockerfile}
+    restart: on-failure
+    ports: ["127.0.0.1:8080:80"]
+    depends_on: {case-api: {condition: service_healthy}}
+
+  case-api:
+    <<: *program
+    build: {context: ../../.., dockerfile: apps/web/docker/api.Dockerfile}
+    command: [python, server.py]
+    environment:
+      <<: *model
+      MODEL_FOR_SAMPLES:
+      API_HOST: 0.0.0.0
+      DATA_DIR: /data/cases
+      WEB_URL: http://localhost:8080
+      TEMPORAL_ADDRESS: temporal:7233
+      SERVICE_URL: "http://{name}:8000"
+    volumes: ["cases:/data"]
+    healthcheck: {start_period: 180s}   # the first start prepares the sample cases
+    depends_on:
+      temporal: {condition: service_healthy}
+      agent-find: {condition: service_healthy}
+      agent-check: {condition: service_healthy}
+      agent-prove: {condition: service_healthy}
+      agent-value: {condition: service_healthy}
+      agent-ask: {condition: service_healthy}
+      agent-collect: {condition: service_healthy}
+      documents: {condition: service_healthy}
+      letters: {condition: service_healthy}
+      notifications: {condition: service_healthy}
+
+  temporal:
+    image: temporalio/temporal:1.11.0
+    restart: on-failure
+    command: [server, start-dev, --ip, 0.0.0.0, --log-level, error, --db-filename, /home/temporal/workflows.db, --sqlite-pragma, journal_mode=WAL, --sqlite-pragma, synchronous=NORMAL]
+    ports: ["127.0.0.1:8233:8233"]
+    volumes: ["workflows:/home/temporal"]
+    healthcheck: {test: [CMD, temporal, operator, cluster, health], interval: 10s, timeout: 5s, start_period: 60s, start_interval: 1s}
+
+  # ---- the six agents, one container each
+  agent-find:
+    <<: *agent
+    environment: {<<: *model, AGENT: detection}
+  agent-check:
+    <<: *agent
+    environment: {<<: *model, AGENT: eligibility}
+  agent-prove:
+    <<: *agent
+    environment: {<<: *model, AGENT: liability}
+  agent-value:
+    <<: *agent
+    environment: {<<: *model, AGENT: valuation}
+  agent-ask:
+    <<: *agent
+    environment: {<<: *model, AGENT: negotiation}
+  agent-collect:
+    <<: *agent
+    environment: {<<: *model, AGENT: payment}
+
+  # ---- the helpers. They do not get the key of the AI model.
+  documents:
+    <<: *program
+    command: [uvicorn, "services.documents:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
+  letters:
+    <<: *program
+    command: [uvicorn, "services.letters:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
+  notifications:
+    <<: *program
+    command: [uvicorn, "services.notifications:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
+
+volumes:
+  cases:
+  workflows:

@@ -12,7 +12,7 @@ const DATA: Insights = {
   case_id: 'C-1042', no_score_reason: null, missing: ['Photos of the damage'],
   confidence: { score: 67, level: 'medium', checks: [
     { key: 'sources', label: 'Sources are really in the documents', detail: '1 source word for word, 1 not found on the page.', points: 20, max_points: 40 },
-    { key: 'agreement', label: 'Nothing disagrees', detail: '1 disagreement to look at.', points: 0, max_points: 30 }] },
+    { key: 'agreement', label: 'Do the papers agree?', detail: '1 disagreement to look at.', points: 0, max_points: 30 }] },
   agents: [{ agent: 'detection', proposal_id: 'P-1', status: 'ready', sources: [source('It was raining', 'exact')], conflicts: [] },
     { agent: 'liability', proposal_id: 'P-3', status: 'needs_review', sources: [source('It was raining', 'exact'), source('The van was red', 'missing')], conflicts: ['Red or green?'] }],
   notes: [{ tone: 'warn', text: 'Red or green?' }, { tone: 'info', text: '90 days left.' }],

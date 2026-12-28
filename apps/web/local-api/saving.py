@@ -25,7 +25,8 @@ from connectors.records import ActionRecord, Approval, Proposal
 FORMAT = 1
 # Temporal's own file is very slow without this. Safe when the app is closed or stops suddenly.
 FAST_FILE = ["--sqlite-pragma", "journal_mode=WAL", "--sqlite-pragma", "synchronous=NORMAL"]
-PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done", "opened", "courts", "seals")  # kept as they are
+PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done", "opened", "warnings", "read", "seals")  # kept as they are
+NO_SAMPLES = "no-samples"  # a file with this name in the data folder
 SETS = ("counted", "started")
 
 
@@ -34,10 +35,11 @@ def code_version(*files: Path) -> str:
 
 
 class Files:
-    def __init__(self, folder: Path, version: str) -> None:
-        self.folder, self.version = folder, version
+    def __init__(self, folder: Path, version: str, outside: bool = False) -> None:
+        self.folder, self.version, self.outside = folder, version, outside  # outside: Temporal runs in its own container and keeps its own file
         self.cases, self.workflows = folder / "cases.db", folder / "workflows.db"
         self._saved_files: set[str] = set()
+        self.empty = (folder / NO_SAMPLES).exists()  # empty-start.cmd: begin without the sample cases
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.cases, timeout=10)
@@ -53,14 +55,16 @@ class Files:
 
     def prepare(self) -> bool:
         """True if there is saved work to continue. Otherwise the folder is new and empty."""
-        if self.folder.exists() and any(self.folder.iterdir()):
-            if self.cases.exists() and self.workflows.exists():
+        if self.folder.exists() and any(f.name != NO_SAMPLES for f in self.folder.iterdir()):
+            if self.cases.exists() and (self.outside or self.workflows.exists()):
                 with closing(self._open()) as db:
                     row = db.execute("SELECT value FROM state WHERE key = 'version'").fetchone()
                 if row and json.loads(row[0]) == self.version:
                     return True
             self.put_aside()
         self.folder.mkdir(parents=True, exist_ok=True)
+        if self.empty:
+            (self.folder / NO_SAMPLES).touch()
         return False
 
     def save(self, store: Any, x: Any) -> None:

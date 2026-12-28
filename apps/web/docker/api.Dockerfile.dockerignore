@@ -1,0 +1,17 @@
+# Only these parts go to Docker. No keys, no saved cases, no passwords.
+*
+!packages
+!apps/worker
+!apps/connectors
+!apps/web/public
+!apps/web/src/styles.css
+!apps/web/local-api
+apps/web/local-api/.venv
+apps/web/local-api/data*
+apps/web/local-api/test_*
+**/tests
+**/.env*
+**/__pycache__
+**/.pytest_cache
+**/*.db*
+**/*.log

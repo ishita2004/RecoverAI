@@ -68,6 +68,15 @@ def test_the_easy_fix_corrects_only_easy_things():
     assert letters.fixed("Please pay ₹72,000.") == "Dear Sir or Madam,\n\nPlease pay ₹72,000.\n\nYours faithfully,\nRecovery team"
 
 
+def test_a_wrong_quotation_never_goes_out():
+    text = 'Dear Sir or Madam,\nIn your letter you wrote, "To end this matter we offer a lower amount.".\n\nYou offer a lower amount. We still ask you to pay ₹72,000.\n\nYours faithfully,\nRecovery team'
+    assert letters.tidy(text) == "Dear Sir or Madam,\n\nYou offer a lower amount. We still ask you to pay ₹72,000.\n\nYours faithfully,\nRecovery team"
+    assert letters.tidy('Dear Sir or Madam,\n"We agree.". Thank you.') == 'Dear Sir or Madam,\n\n"We agree." Thank you.'
+    assert found(GOOD.replace("We ask", "You offered to end this matter by paying ₹72,000. We ask")) == ["It says they offered what we ask for"]
+    assert found(GOOD.replace("We ask", "We have noted your offer. We still ask")) == []
+    assert found(GOOD.replace("We ask", "You wrote “We agree that our driver was at fault.” We ask")) == []  # their words, not ours
+
+
 def again(client, p, how="agent", user=1):  # noqa: F811
     return client.post(f"/cases/{p['case_id']}/try-again", headers=as_user(user), json={"proposal_id": p["id"], "how": how})
 

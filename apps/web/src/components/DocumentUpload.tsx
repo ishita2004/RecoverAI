@@ -1,5 +1,6 @@
 import { useRef, useState, type DragEvent } from 'react';
 import { api } from '../api/client';
+import { useMay } from '../roles';
 import { Icon } from './icons';
 
 // The list of types is still open (Q-O5), so other names are allowed.
@@ -13,7 +14,8 @@ export const guessType = (name: string) => HINTS.find(([p]) => p.test(name.toLow
 interface Item { key: number; file: File; type: string; state: 'new' | 'sending' | 'added' | 'failed'; text?: string }
 
 /** Takes many files at once. They are sent one by one, because the API takes one file per request. */
-export function DocumentUpload({ caseId, onAdded }: { caseId: string; onAdded?: () => void }) {
+export function DocumentUpload({ caseId, onAdded, waiting }: { caseId: string; onAdded?: () => void; waiting?: boolean }) {
+  const { may } = useMay();
   const [items, setItems] = useState<Item[]>([]);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
@@ -38,8 +40,9 @@ export function DocumentUpload({ caseId, onAdded }: { caseId: string; onAdded?: 
     onAdded?.();
   }
 
+  if (!may('add_papers')) return null;
   const drop = (e: DragEvent) => { e.preventDefault(); setOver(false); if (!busy) add(e.dataTransfer.files); };
-  return <section className="panel upload"><h2>Add documents</h2>
+  return <section className="panel upload"><h2>Add documents</h2><p className="muted small">Add a paper that is still missing.{waiting && ' The suggestion above does not change by itself. To have the new paper read too, reject the suggestion and press Try again.'}</p>
     <label className={`drop ${over ? 'over' : ''}`} onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={drop}>
       <Icon name="upload" size={30} /><span><b>Drop files here, or choose them</b>PDF, image or text, up to 10 MB each</span>
       <input type="file" multiple disabled={busy} aria-label="Files" accept="application/pdf,image/*,text/plain" onChange={(e) => { add(e.target.files); e.target.value = ''; }} /></label>

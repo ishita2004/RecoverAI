@@ -1,8 +1,8 @@
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api } from '../src/api/client';
-import type { Court, OldClaim, Replay, ReplayKind, ReplayScene, Shape } from '../src/api/types';
-import { CourtRoom, CourtView } from '../src/components/Court';
+import type { BeforeSend as Warning, OldClaim, Replay, ReplayKind, ReplayScene, Shape } from '../src/api/types';
+import { BeforeSend } from '../src/components/BeforeSend';
 import { ReplayPanel, ReplayView } from '../src/components/Replay';
 import { Cheat } from '../src/pages/Cheat';
 import { Finder, forgetSearch } from '../src/pages/Finder';
@@ -63,32 +63,28 @@ test('replay: no drawing when the papers say too little', async () => {
   expect(await screen.findByRole('heading', { name: 'No drawing yet' })).toBeTruthy();
 });
 
-const court: Court = {
-  turns: [{ side: 'us', part: 'opening', say: 'We stood still.', source, struck: null }, { side: 'them', part: 'attack', say: 'You were drunk.', source, struck: 'The quote is not in that paper.' }],
-  judge: { stronger: 'us', why: 'Clear papers.', weak_point: 'It is old.', fix: 'A photo.' }, model: 'prepared-answers (no AI model)', held_at: 'x', papers_added: false,
-};
+const warning: Warning = { say: 'Your customer was fast.', source, weak_point: 'It is old.', help: 'A photo.', model: 'gpt-5.4-nano', made_at: 'x', papers: 2 };
 
-test('courtroom: starts, shows the judge, and strikes out an invented quote', async () => {
-  vi.spyOn(api, 'court').mockResolvedValue(null);
-  const hold = vi.spyOn(api, 'holdCourt').mockRejectedValueOnce(new Error('No AI model.')).mockResolvedValue(court);
-  render(<CourtRoom caseId="C-1" onSource={vi.fn()} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Start the argument' }));
-  expect((await screen.findByRole('alert')).textContent).toBe('No AI model.');
-  fireEvent.click(screen.getByRole('button', { name: 'Start the argument' }));
-  expect(await screen.findByText('We stood still.')).toBeTruthy();
-  expect(screen.queryByText('Our side is stronger')).toBeNull();
-  fireEvent.click(screen.getByRole('button', { name: 'Show everything' }));
-  expect(screen.getByRole('heading', { name: 'Our side is stronger' })).toBeTruthy();
-  const struck = screen.getByText('You were drunk.').closest('li')!;
-  expect(struck.textContent).toContain('Struck out. The quote is not in that paper.');
-  expect(within(struck).queryByRole('button')).toBeNull();
-  expect(screen.getByText(/No AI model wrote them/)).toBeTruthy();
-  expect(hold).toHaveBeenCalledTimes(2);
+test('before you send: shows what they may say with its source, and asks again after a new paper', async () => {
+  const ask = vi.spyOn(api, 'beforeSend').mockRejectedValueOnce(new Error('No AI model.')).mockResolvedValue(warning), onSource = vi.fn();
+  const { rerender } = render(<BeforeSend proposalId="P-1" papers={2} onSource={onSource} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask again' }));
+  expect(await screen.findByText(/Your customer was fast/)).toBeTruthy();
+  expect(screen.getByText('It is old.')).toBeTruthy();
+  expect(screen.getByText(/The AI model gpt-5.4-nano read the papers/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /See it in/ }));
+  expect(onSource).toHaveBeenCalledWith(source);
+  ask.mockResolvedValue({ ...warning, say: null, source: null, model: 'prepared-answers (no AI model)' });
+  rerender(<BeforeSend proposalId="P-1" papers={3} onSource={onSource} />);
+  expect(screen.queryByText(/Your customer was fast/)).toBeNull();
+  expect(await screen.findByText(/nothing strong against us/)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
 });
 
-test('courtroom: an earlier argument is there at once', () => {
-  render(<CourtView court={{ ...court, judge: { ...court.judge, stronger: 'even' } }} live={false} onSource={vi.fn()} />);
-  expect(screen.getByRole('heading', { name: 'Nobody is ahead yet' })).toBeTruthy();
+test('before you send: is not there when the API does not have it', async () => {
+  vi.spyOn(api, 'beforeSend').mockResolvedValue(null);
+  const { container } = render(<BeforeSend proposalId="P-1" papers={1} onSource={vi.fn()} />);
+  await vi.waitFor(() => expect(container.innerHTML).toBe(''));
 });
 
 test('missed money: reads every claim, shows the totals of the API and opens a case', async () => {

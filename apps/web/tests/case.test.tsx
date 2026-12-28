@@ -57,9 +57,22 @@ test('agent view: the running agent shows its documents and the seconds, and fin
   expect(agentAt(2)).toMatch(/Working now7 s.*Reading 1 document.*Police report D-7/);
   act(() => { vi.advanceTimersByTime(2000); });
   expect(agentAt(2)).toContain('9 s');
-  expect(agentAt(0)).toContain('R. Pillai may be at fault3 s, read 2 documents');
-  expect(agentAt(1)).toContain('Clause 9 lets us recoverunder 1 s');
+  expect(agentAt(0)).toMatch(/^FindDoneR\. Pillai may be at fault.*3 s, read 2 documents$/);
+  expect(agentAt(1)).toMatch(/Clause 9 lets us recover.*under 1 s/);
   expect(screen.queryByRole('button', { name: 'Replay' })).toBeNull();
+});
+
+test('agent view: every finished box shows what was found and from which paper, different papers first', () => {
+  const said = (fact: string, document_id: string, page = 1) => ({ document_id, page, fact });
+  const evidence = [said('He did not stop', 'D-7', 2), said('The light was red', 'D-7'), said('It was raining', 'D-7'), said('He hit our car', 'D-1')];
+  const runs = [ran('detection', 3), ran('liability', 3)];
+  view(caseWith(), [made('detection', 'not_required', { evidence }), made('eligibility'), made('liability', 'pending', { evidence })], { running: null, runs });
+  expect(agentAt(0)).toMatch(/He did not stopFromPolice report D-7Claim notes D-1/);
+  expect(agentAt(0)).not.toContain('It was raining');
+  expect(agentAt(1)).toContain('No quote from a paper');
+  expect(agentAt(2)).toMatch(/What it foundHe did not stopPolice report D-7, page 2He hit our carClaim notes D-1, page 1The light was red.*and 1 more below/);
+  expect(agentAt(3)).not.toContain('From');
+  expect(screen.getByRole('button', { name: /^Find agent, done.*From Police report D-7, Claim notes D-1\./ })).toBeTruthy();
 });
 
 test('agent view: a decision is needed, and a click opens the latest suggestion', async () => {
@@ -268,4 +281,47 @@ test('a blocked agent can try again, and only a letter can be made without AI', 
   render(<CasePage id="C-1" />);
   await screen.findByText('wrong paper');
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+});
+
+test('the case says what happens next and who must act', async () => {
+  serve(caseWith({ stage: 'negotiate' }), [made('negotiation', 'pending')], null);
+  const next = vi.spyOn(api, 'nextStep').mockResolvedValue({ step: { kind: 'decide', title: 'Check the payment that arrived', text: '₹10 arrived.', who: [{ name: 'Tom Dsouza', role: 'finance' }], you: false, proposal_id: 'P-negotiation' } });
+  render(<CasePage id="C-1" />);
+  const box = within(await screen.findByRole('region', { name: 'What happens next' }));
+  expect(box.getByText('Someone else must decide')).toBeTruthy();
+  expect(box.getByText('Tom Dsouza')).toBeTruthy();
+  fireEvent.click(box.getByRole('button', { name: 'Look at it' }));
+  expect(screen.getByRole('tab', { name: 'Evidence and decision' }).getAttribute('aria-selected')).toBe('true');
+  cleanup();
+  next.mockClear();
+  serve(caseWith({ stage: 'closed' }), [made('negotiation', 'approved')], null);
+  render(<CasePage id="C-1" />);
+  await screen.findByText('This case is closed');
+  expect(screen.queryByRole('region', { name: 'What happens next' })).toBeNull();
+  expect(next).not.toHaveBeenCalled();
+});
+
+test('the letter of the other side is shown above our answer, and all letters are in their own tab', async () => {
+  serve(caseWith({ stage: 'negotiate' }), [made('negotiation', 'pending', { proposal: { ...PROPOSALS.negotiation, kind: 'reply' } })], null);
+  const entry = { amount_minor: null, attached: [], document_id: null, at: T };
+  vi.spyOn(api, 'letters').mockResolvedValue({ answers: { 'P-negotiation': 'D-9' }, talk: [
+    { ...entry, from: 'us', kind: 'send_demand', text: 'Please pay.', attached: [{ id: 'D-7', type: 'police_report' }] },
+    { ...entry, from: 'them', kind: 'reply', text: 'Please send <b>the</b> report.', document_id: 'D-9' }] });
+  render(<CasePage id="C-1" />);
+  const wrote = within(await screen.findByRole('region', { name: 'What the other side wrote' }));
+  expect(wrote.getByText('Please send <b>the</b> report.')).toBeTruthy();
+  expect(screen.getByLabelText('Our answer')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab', { name: 'Letters' }));
+  expect(screen.getByText('Our demand letter')).toBeTruthy();
+  expect(screen.getByText('Police report D-7')).toBeTruthy();
+  expect(screen.getByText('Their reply')).toBeTruthy();
+});
+
+test('the page says so when the model wrote the answer in a sample case', async () => {
+  const sample = { ...made('detection', 'approved'), versions: { model: 'prepared-sample', prompt: 'x', rules: 'x' } };
+  const answer = { ...made('negotiation', 'pending', { proposal: { ...PROPOSALS.negotiation, kind: 'reply' } }), versions: { model: 'gpt-5.4-nano', prompt: 'x', rules: 'x' } };
+  serve(caseWith({ stage: 'negotiate' }), [sample, answer], null);
+  render(<CasePage id="C-1" />);
+  expect(await screen.findByText(/by the AI model gpt-5.4-nano/)).toBeTruthy();
+  expect(screen.queryByText(/No AI model wrote them/)).toBeNull();
 });

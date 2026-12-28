@@ -1,0 +1,43 @@
+import { createContext, useContext } from 'react';
+import type { DecisionType, Role, User } from './api/types';
+
+/** What each role sees and does. This only decides what is shown: the API checks every request again (WHO_MAY in server.py). */
+interface Work { pages: [path: string, name: string][]; does: string }
+const DAY: [string, string] = ['my-day', 'My day'], QUEUE: [string, string] = ['', 'Case queue'], MISSED: [string, string] = ['missed-money', 'Missed money'];
+const RESULTS: [string, string] = ['results', 'Results'], LOG: [string, string] = ['activity', 'Activity log'];
+
+/** The first page of the list opens after signing in. */
+export const WORK: Record<Role, Work> = {
+  specialist: { pages: [DAY, QUEUE, MISSED, ['new-claim', 'New claim']], does: 'Adds claims, confirms who was at fault and approves the letters' },
+  manager: { pages: [DAY, QUEUE, RESULTS, MISSED], does: 'Follows the results and approves large settlements' },
+  legal: { pages: [DAY, QUEUE], does: 'Decides unclear policies and what happens with injury money' },
+  finance: { pages: [DAY, QUEUE, RESULTS], does: 'Checks payments that do not match' },
+  compliance: { pages: [LOG, QUEUE, RESULTS, ['cheat', 'Try to cheat it']], does: 'Reads every case and record, and changes nothing' },
+  admin: { pages: [['people', 'People and access'], LOG, ['settings', 'Settings'], ['health', 'System health']], does: 'Looks after people, settings and the system, and sees no claims' },
+};
+
+export const startPage = (role: Role) => WORK[role].pages[0][0];
+/** A case opens from the queue, so whoever has the queue may open a case. */
+export const mayOpen = (role: Role, page: string) => page === 'home' || WORK[role].pages.some(([path]) => path === (page === 'cases' || page === 'sign-in' ? '' : page));
+
+type Action = 'add_papers' | 'new_claim' | 'try_again' | 'choose_offer' | 'add_injury' | 'decide_injury';
+const ACTIONS: Record<Action, Role[]> = {
+  add_papers: ['specialist', 'manager', 'legal', 'finance'], new_claim: ['specialist'], try_again: ['specialist', 'manager', 'legal', 'finance'],
+  choose_offer: ['specialist'], add_injury: ['specialist', 'legal'], decide_injury: ['legal'],
+};
+/** Role D's rule, packages/rules/settings.py. A settlement depends on the limit of the person instead. */
+const APPROVES: Record<Exclude<DecisionType, 'settlement'>, Role[]> = {
+  eligibility_unclear: ['legal'], fault_split: ['specialist'], write_off: ['specialist'], demand_issue: ['specialist'], reply_issue: ['specialist'], legal_action: ['legal', 'manager'], payment_mismatch: ['finance'],
+};
+
+export const Me = createContext<User | null>(null);
+/** Without a signed-in person (a single part in a test) everything is shown. */
+export function useMay() {
+  const me = useContext(Me);
+  return {
+    me,
+    may: (action: Action) => !me || ACTIONS[action].includes(me.role),
+    mayDecide: (type: DecisionType, amount = 0) => !me || (type === 'settlement' ? me.authority_limit_minor >= amount : APPROVES[type].includes(me.role)),
+  };
+}
+export const whoDecides = (type: DecisionType) => (type === 'settlement' ? 'a person whose limit covers this amount' : APPROVES[type].join(' or '));

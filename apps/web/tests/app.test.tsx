@@ -55,12 +55,13 @@ test('an edited letter is sent as a change and keeps every other field', async (
   expect((body.changed_output as { letter_text: string }).letter_text).toMatch(/Thank you\.$/);
 });
 
-test('the API refuses a person without the right role, and the screen shows why', async () => {
+test('another role reads a waiting decision, but gets no buttons', async () => {
   await signIn('Tom Dsouza, finance');
+  await userEvent.click(await screen.findByRole('button', { name: 'All cases' }));
   await openCase('C-1042');
-  await userEvent.click(await screen.findByRole('button', { name: 'Approve 70%' }));
-  expect((await screen.findByRole('alert')).textContent).toContain('cannot decide this');
-  expect(screen.getByRole('button', { name: 'Approve 70%' })).toBeTruthy();
+  expect((await screen.findByText(/^This waits for specialist/)).textContent).toContain('signed in as finance');
+  expect(screen.queryByRole('button', { name: /^Approve/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Reject' })).toBeNull();
 });
 
 test('new claim: checks the form, creates the case and adds a document', async () => {

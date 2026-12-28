@@ -6,6 +6,7 @@ import { SealedHistory } from '../components/SealedHistory';
 import { Status, Table } from '../components/ui';
 import { AGENTS, DECISIONS, initials, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
+import { mayOpen, useMay, WORK } from '../roles';
 
 // No admin API exists in contract 1.0. The local API has a proposed one. Without it, these pages show marked sample data.
 const SAMPLE: AdminOverview = {
@@ -31,11 +32,18 @@ const detail = ({ details: d }: CaseEvent) => [d.reason, d.stage && `Step: ${ste
 
 const People = () => <Page title="People and access" about="Who works here, and who may decide what.">{(d) => <>
   <ul className="people grid">{d.users.map((u) => <li key={u.id}><span className="face" aria-hidden="true">{initials(u.name)}</span><span><b>{u.name}</b><span>{words(u.role)}</span><span className="id">{u.email}</span></span></li>)}</ul>
+  <div className="panel"><h2>What each role sees</h2><Table head={['Role', 'Pages', 'What they do']}>{Object.entries(WORK).map(([role, w]) => <tr key={role}><td><b>{words(role)}</b></td><td>{w.pages.map(([, name]) => name).join(', ')}</td><td>{w.does}</td></tr>)}</Table></div>
   <div className="panel"><h2>Who approves what</h2><Table head={['Decision', 'Approver']}>{d.approvers.map((a) => <tr key={a.decision_type}><td>{DECISIONS[a.decision_type]}</td><td>{a.roles.map((r) => words(r)).join(' and ')}</td></tr>)}
     <tr><td>{DECISIONS.settlement}</td><td>Anyone whose limit covers the amount. The limits are on the Settings page.</td></tr></Table></div></>}</Page>;
 
+/** The admin sees that something happened on a case, but does not open the case. */
+function CaseLink({ id }: { id: string }) {
+  const { me } = useMay();
+  return me && !mayOpen(me.role, 'cases') ? <span className="id">{id}</span> : <a className="link id" href={`#/cases/${id}`}>{id}</a>;
+}
+
 const Activity = () => <Page title="Activity log" about="The newest entries of all cases. Times are UTC.">{(d) => <><SealedHistory />
-  <div className="panel"><Table head={['Time', 'Case', 'Who', 'What happened', 'Details']}>{d.events.map((e) => <tr key={e.id}><td className="id">{time(e.created_at)}</td><td><a className="link id" href={`#/cases/${e.case_id}`}>{e.case_id}</a></td><td>{who(e.actor, d.users)}</td><td>{words(e.action)}</td><td className="muted">{detail(e)}</td></tr>)}</Table></div></>}</Page>;
+  <div className="panel"><Table head={['Time', 'Case', 'Who', 'What happened', 'Details']}>{d.events.map((e) => <tr key={e.id}><td className="id">{time(e.created_at)}</td><td><CaseLink id={e.case_id} /></td><td>{who(e.actor, d.users)}</td><td>{words(e.action)}</td><td className="muted">{detail(e)}</td></tr>)}</Table></div></>}</Page>;
 
 const Settings = () => <Page title="Settings" about="The values the rules use now. They are testing values, and they are changed in the code, not here.">{(d) =>
   <div className="panel"><Table head={['Setting', 'Value']}>{d.settings.map((s) => <tr key={s.name}><td>{s.name}</td><td><b>{s.value}</b></td></tr>)}</Table></div>}</Page>;

@@ -1,16 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, setToken, mockLogin, usingMock } from '../api/client';
 import { users } from '../api/mockData';
-import type { Role, User } from '../api/types';
+import type { User } from '../api/types';
 import { AgentPeek } from '../components/AgentPeek';
 import { Icon } from '../components/icons';
 import { Scene } from '../components/Scene';
 import { initials, words } from '../format';
-
-const DOES: Record<Role, string> = {
-  specialist: 'Approves the fault split and the letters', manager: 'Follows the results', legal: 'Decides if we may recover',
-  finance: 'Checks payments that do not match', compliance: 'Can read every record', admin: 'Sees people, settings and health',
-};
+import { WORK } from '../roles';
 
 export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
   const [token, setText] = useState('');
@@ -47,7 +43,7 @@ export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
           <label htmlFor="password">Password</label><input id="password" className="field" type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
           <button className="btn main" style={{ marginTop: 18 }} disabled={busy}>Sign in</button></form>
         : mockLogin ? <ul className="people">{users.map((u) => <li key={u.id}><button disabled={busy} aria-label={`Sign in as ${u.name}, ${u.role}`} onClick={() => enter(`mock-${u.id}`)}>
-        <span className="face" aria-hidden="true">{initials(u.name)}</span><span><b>{u.name}</b><span>{words(u.role)}. {DOES[u.role]}</span></span><Icon name="arrow" size={18} /></button></li>)}</ul>
+        <span className="face" aria-hidden="true">{initials(u.name)}</span><span><b>{u.name}</b><span>{words(u.role)}. {WORK[u.role].does}</span></span><Icon name="arrow" size={18} /></button></li>)}</ul>
         : <form onSubmit={(e: FormEvent) => { e.preventDefault(); void enter(token); }}><label htmlFor="token">Test token from the API</label>
           <input id="token" className="field" type="password" autoComplete="off" value={token} onChange={(e) => setText(e.target.value)} required /><button className="btn main" disabled={busy}>Sign in</button></form>}
     </section>

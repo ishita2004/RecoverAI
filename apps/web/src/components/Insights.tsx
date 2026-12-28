@@ -34,15 +34,15 @@ export function ConfidencePanel({ insights, onWhy }: { insights: Insights; onWhy
   return <section className={`panel conf ${c ? TONE[c.level] : ''}`} aria-label="Confidence">
     {c && <Ring score={c.score} level={c.level} size={92} />}
     <div className="conf-score"><h2>Confidence in the evidence</h2>
-      {c ? <p className="conf-number">{c.score} out of 100 <LevelTag level={c.level} /></p> : <p className="muted">{insights.no_score_reason}</p>}</div>
+      {c ? <><p className="conf-number">{c.score} out of 100 <LevelTag level={c.level} /></p>{c.summary && <p className="muted conf-means">{c.summary}</p>}</> : <p className="muted">{insights.no_score_reason}</p>}</div>
     <div className="btns">{c && <button className="btn" onClick={onWhy}>See why</button>}<ReportButton caseId={insights.case_id} /></div>
   </section>;
 }
 
 function Checks({ c }: { c: Confidence }) {
   return <section className="panel"><h2>Why {c.score} out of 100?</h2>
-    <ul className="checks">{c.checks.map((k) => <li key={k.key}><div><b>{k.label}</b><span className="muted">{k.detail}</span></div><span className="num">{k.points} of {k.max_points}</span><Meter value={k.points} max={k.max_points} /></li>)}</ul>
-    <p className="muted small" style={{ margin: 0 }}>Fixed checks work out this score from the documents. It is not the AI's own opinion, and it is not the chance of getting the money back.</p></section>;
+    <ul className="checks">{c.checks.map((k) => <li key={k.key}><div><b>{k.label}</b><span className="muted">{k.detail}{k.why && ` ${k.why}`}</span></div><span className="num">{k.points} of {k.max_points}</span><Meter value={k.points} max={k.max_points} /></li>)}</ul>
+    <p className="muted small" style={{ margin: 0 }}>Fixed checks work out this score from the documents. It is not the AI's own opinion, and it is not the chance of getting the money back. {c.scale}</p></section>;
 }
 
 export function InsightsView({ insights, onSource }: { insights: Insights; onSource: (proposalId: string, source: Evidence) => void }) {
@@ -55,11 +55,11 @@ export function InsightsView({ insights, onSource }: { insights: Insights; onSou
     {confidence ? <Checks c={confidence} /> : <section className="panel"><h2>No score yet</h2><p className="muted">{insights.no_score_reason}</p></section>}
     <section className="panel"><h2>What stands out</h2>
       {notes.length ? <ul className="notes">{notes.map((n) => <li key={n.text} className={n.tone}>{n.tone === 'warn' && <b>Look at this: </b>}{n.text}</li>)}</ul> : <p className="muted">Nothing yet.</p>}</section></div>
-    {agents.length > 0 && <section className="panel"><h2>Agent by agent</h2><Table head={['Agent', 'Sources', 'Word for word', 'In other words', 'Not found', 'Disagreements']}>
+    {agents.length > 0 && <section className="panel"><h2>Agent by agent</h2><p className="muted small">How many facts each agent used, and how many of them really stand in the papers.</p><Table head={['Agent', 'Sources', 'Word for word', 'In other words', 'Not found', 'Disagreements']}>
       {agents.map((a) => { const of = (m: keyof typeof FOUND) => a.sources.filter((s) => s.match === m).length;
         return <tr key={a.agent}><td>{AGENTS[a.agent]}</td>{a.status === 'blocked' ? <td colSpan={5}><span className="tag bad">Could not finish</span></td> : a.agent === 'payment' ? <td colSpan={5} className="muted">Fixed rules match the payment, so it needs no source.</td>
           : <><td>{a.sources.length}</td><td>{of('exact')}</td><td>{of('close')}</td><td>{of('missing')}</td><td>{a.conflicts.length}</td></>}</tr>; })}</Table></section>}
-    {unique.length > 0 && <section className="panel"><h2>Every source, checked</h2><p className="muted small">Click a fact to see it in the document.</p><Table head={['Fact', 'Where', 'Check']}>
+    {unique.length > 0 && <section className="panel"><h2>Every source, checked</h2><p className="muted small">Word for word: the paper says exactly this. In other words: the paper says the same in a different way. Not found: check it by hand. Click a fact to see it in the document.</p><Table head={['Fact', 'Where', 'Check']}>
       {unique.map((s) => <tr key={`${s.document_id} ${s.page} ${s.fact}`}><td><button className="link fact" onClick={() => onSource(s.proposal, { document_id: s.document_id, page: s.page, fact: s.fact })}>{s.fact}</button></td>
         <td>{words(s.type)} <span className="id">{s.document_id}</span>, page {s.page}</td><td><span className={`tag ${s.match === 'missing' ? 'bad' : s.match === 'close' ? 'wait' : 'good'}`}>{FOUND[s.match]}</span></td></tr>)}</Table></section>}
   </>;
