@@ -109,6 +109,42 @@ def test_no_drawing_without_enough_words():
     assert replay.build(_file("A truck hit the car from behind.", "repair_bill")) is None
 
 
+@pytest.mark.parametrize("text", [
+    "The camera shows that Vehicle B entered the junction on a green signal. Vehicle A jumped the red signal and crossed into the path of Vehicle B.",
+    "The police found that our customer failed to give way at the side road and hit a van.",
+    "Our customer hit the truck from behind.",
+    "Vehicle 2 came out of a side road. The driver of Vehicle 1 was fined.",
+    "Vehicle 1 and Vehicle 2 met at a side road. Vehicle 1 did not stop. Vehicle 2 did not stop."])
+def test_no_drawing_when_the_papers_blame_our_driver_or_both(text):
+    assert replay.build(_file(text)) is None
+
+
+@pytest.mark.parametrize("text", [
+    "Our customer was hit from behind by a truck.", "Vehicle 1 was waiting. A bus hit Vehicle 1 from behind.",
+    "The camera shows that Vehicle A entered the junction on a green signal. Vehicle B jumped the red signal and hit the left side of Vehicle A.",
+    "A lorry changed lane and pushed our customer's car.",
+    "A van came out of a side road without stopping and hit our customer's car."])
+def test_the_drawing_stays_when_the_papers_blame_the_other_side(text):
+    assert replay.build(_file(text))["versions"][0]["scene"]["doer"] == "theirs"
+
+
+@pytest.mark.parametrize("text", [
+    "The accident happened at a side road. The cause is not known.", "Vehicle 1 and Vehicle 2 met at a side road. Both cars were damaged.",
+    "A van and our customer's car collided at a side road.", "Our customer's car was hit by a van that came out of a side road.",
+    "Vehicle A entered the junction on a green signal. Vehicle B jumped the red signal and hit the left side of Vehicle A."])
+def test_never_a_wrong_drawing_when_it_is_hard_to_read_who_did_it(text):
+    r = replay.build(_file(text))
+    assert r is None or r["versions"][0]["scene"]["doer"] == "theirs" and "van that came out" in text
+
+
+def test_the_police_count_more_than_a_statement():
+    f = _file("Vehicle 2 came out of a side road without stopping.")
+    f["documents"].append({"id": "D-2", "type": "policyholder_statement", "pages": [{"page": 1, "text": "I did not look, I was tired."}]})
+    assert replay.build(f)["versions"][0]["scene"]["doer"] == "theirs"
+    f["documents"] = f["documents"][1:] + [{"id": "D-3", "type": "claim_notes", "pages": [{"page": 1, "text": "Accident at a side road."}]}]
+    assert replay.build(f) is None
+
+
 # ------------------------------------------------------------------ the courtroom
 
 def test_every_prepared_quote_is_real(client):

@@ -24,5 +24,6 @@ export const words = (s: string) => { const t = s.replace(/_/g, ' '); return t.c
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 /** 2027-01-22 becomes 22 Jan 2027. Text only, so no time zone can move the day. */
 export const day = (iso: string) => { const [y, m, d] = iso.slice(0, 10).split('-'); return `${Number(d)} ${MONTHS[Number(m) - 1] ?? m} ${y}`; };
+export const daysLeft = (n: number) => (n < 0 ? 'The time limit has passed' : n === 0 ? 'Today is the last day' : n === 1 ? '1 day left' : `${n} days left`);
 export const initials = (name: string) => (name.includes(' ') ? name.split(' ').map((w) => w[0]).join('').slice(0, 2) : name.replace(/^U-/, ''));
 export const time = (iso: string) => iso.slice(0, 16).replace('T', ' ');

@@ -80,6 +80,7 @@ def test_papers_that_do_not_match():
 
 def test_a_paper_used_twice():
     assert keys(file(POLICE, ("photo", "same"), ("photo", "same"))) == ["copied_paper"]
+    assert keys(file(POLICE, ("letter", "We do not agree."), ("letter", "We do not agree."))) == []  # they may write the same thing twice
     older, newer = file(POLICE, ("photo", "same"), case="C-1"), file(("police_report", "other"), ("claim_notes", "n"), ("photo", "same"), case="C-2")
     assert keys(newer, others=[older]) == ["copied_paper"] and keys(older, others=[newer]) == []
     assert keys(file(POLICE, ("policy", "same"), case="C-1"), others=[file(("policy", "same"), case="C-2")]) == []

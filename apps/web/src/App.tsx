@@ -11,11 +11,12 @@ import { Cheat } from './pages/Cheat';
 import { Finder } from './pages/Finder';
 import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
+import { MyDay } from './pages/MyDay';
 import { NewClaim } from './pages/NewClaim';
 import { Queue } from './pages/Queue';
 import { Results } from './pages/Results';
 
-const EMPLOYEE_NAV: [string, string][] = [['', 'Case queue'], ['missed-money', 'Missed money'], ['new-claim', 'New claim'], ['results', 'Results'], ['cheat', 'Try to cheat it']];
+const EMPLOYEE_NAV: [string, string][] = [['my-day', 'My day'], ['', 'Case queue'], ['missed-money', 'Missed money'], ['new-claim', 'New claim'], ['results', 'Results'], ['cheat', 'Try to cheat it']];
 const ADMIN_NAV: [string, string][] = [['people', 'People and access'], ['activity', 'Activity log'], ['settings', 'Settings'], ['health', 'System health']];
 
 export function App() {
@@ -34,7 +35,7 @@ export function App() {
   if (checking) return <main><p className="muted" role="status">Loading</p></main>;
   if (!user && !problem && (page === '' || page === 'home')) return <><header className="top guest"><div className="top-in"><a className="brand" href="#/home">RecoverAI</a><button className="btn main" onClick={() => go('sign-in')}>Sign in</button></div></header>
     <Landing start={{ text: 'Sign in', path: 'sign-in' }} /></>;
-  if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(u.role === 'admin' ? 'people' : '', () => { setProblem(null); setUser(u); })} /></>;
+  if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(u.role === 'admin' ? 'people' : usingMock ? '' : 'my-day', () => { setProblem(null); setUser(u); })} /></>;
 
   // The menu only suggests pages for the role. The API is what allows or refuses access.
   const nav = user.role === 'admin' ? ADMIN_NAV : EMPLOYEE_NAV;
@@ -50,7 +51,7 @@ export function App() {
       <nav aria-label="Main"><button className="home" aria-current={page === 'home' ? 'page' : undefined} onClick={goHome}><Icon name="home" size={18} />Home</button>{nav.map(([path, name]) => <button key={path} aria-current={path === page || (path === '' && page === 'cases') ? 'page' : undefined} onClick={() => go(path, () => setFresh((n) => n + 1))}>{name}</button>)}</nav>
       {demo && guide.at === null && <button className="demo-start" aria-label="Guided demo" onClick={() => guide.show(0)}><Icon name="play" size={18} /><span>Guided demo</span></button>}
       <div className="who"><span className="face" aria-hidden="true">{initials(user.name)}</span><span className="who-name"><b>{user.name}</b>{words(user.role)}</span><button className="link" onClick={() => { void api.signOut().catch(() => {}); setToken(null); go('sign-in', () => setUser(null)); }}>Sign out</button></div></div></header>
-    {page === 'home' ? <Landing start={user.role === 'admin' ? { text: 'Open people and access', path: 'people' } : { text: 'Open the case queue', path: '' }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={user.role === 'admin' ? undefined : () => go('missed-money')} /> : <main>{page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
+    {page === 'home' ? <Landing start={user.role === 'admin' ? { text: 'Open people and access', path: 'people' } : usingMock ? { text: 'Open the case queue', path: '' } : { text: 'Open my day', path: 'my-day' }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={user.role === 'admin' ? undefined : () => go('missed-money')} /> : <main>{page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'my-day' && user.role !== 'admin' ? <MyDay key={fresh} user={user} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
     {mockLogin && <div className="mock">{usingMock ? 'Mock API with invented data. Changes are lost when you refresh.' : 'Connected to the API on this computer. Invented data only.'}</div>}
     {demo && guide.at !== null && <Guide at={guide.at} show={guide.show} />}
   </div>;

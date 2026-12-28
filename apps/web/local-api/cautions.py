@@ -120,7 +120,7 @@ def _papers_that_differ(case_file: dict[str, Any]) -> list[tuple[str, list[dict[
 
 
 def _copies(case_file: dict[str, Any], others: list[dict[str, Any]]) -> list[str]:
-    """A policy text is often the same, so policies are left out. Only the newer case is told, because its paper came second."""
+    """A policy text is often the same, and so is a short letter such as "We do not agree", so both are left out. Only the newer case is told, because its paper came second."""
     same = lambda d: (d.get("checksum"), " ".join(p["text"] for p in d["pages"]))  # noqa: E731
     number = lambda document_id: int(document_id.split("-")[1])  # noqa: E731
     elsewhere: dict[Any, tuple[str, str]] = {}
@@ -129,7 +129,7 @@ def _copies(case_file: dict[str, Any], others: list[dict[str, Any]]) -> list[str
             elsewhere.setdefault(same(d), (d["id"], f["case"]["id"]))
     seen: dict[Any, str] = {}
     said = []
-    for d in (d for d in case_file["documents"] if not is_policy(d["type"])):
+    for d in (d for d in case_file["documents"] if not is_policy(d["type"]) and d["type"] != "letter"):
         other = elsewhere.get(same(d))
         if same(d) in seen:
             said.append(f"{d['id']} is the same file as {seen[same(d)]}.")

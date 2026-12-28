@@ -215,6 +215,7 @@ def test_rejected_reply_and_the_waiting_letters_continue(client):
     assert "driving too fast" in first["output"]["conflicts"][0]
     reject(client, first, "Too soft")
     assert client.post("/other-side/reply", json={"case_id": "C-1031", "text": "Please answer us."}).status_code == 202
+    assert client.post("/other-side/reply", json={"case_id": "C-1031", "text": "Please answer us."}).status_code == 409  # a second click
     p = pending(client, "reply_issue", "C-1031")
     assert p["id"] != first["id"] and decide(client, p).status_code == 201
     pay(client, "C-1031", 24000000, "FULL-1031")

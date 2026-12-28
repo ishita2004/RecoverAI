@@ -81,5 +81,8 @@ Points 10, 16, 17, 19, 20, 25 and 27 are fixed for the local run only, in `apps/
 
 43. **What if (D):** `GET /cases/{id}/what-if` calls Role D's rules for every fault share, and Role C's limit for the advice.
 44. **Sealed history (B):** `GET /history/check` (`local-api/history.py`). Every history record gets a hash of itself and the one before. The real database should do the same, and keep the newest seal in another place too. Without that, a person who can rewrite all the seals is not caught.
+45. **My day (B, D):** `GET /my-day` (`local-api/desk.py`). Who may decide comes from Role D's `may_approve`. Time limits, papers and news are shown for the cases a person owns or must decide. An unknown time limit also goes to legal. If managers should see every case, tell Role A.
+46. **Papers of a case (C):** `GET /cases/{id}/papers` uses Role C's `build_checklist`, looked at now. Open question: the insurance policy is not on that list, although the Check agent needs it. A file saved under another type name is shown as missing.
+47. **Accident replay (C):** there is now no drawing when the papers do not clearly say who caused the accident.
 
 Not done: the Power BI report file itself (`.pbix`), which must be made in Power BI Desktop, and the web Docker image.

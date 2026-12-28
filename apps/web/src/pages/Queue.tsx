@@ -4,7 +4,7 @@ import type { Case, CaseScore, PortfolioMetrics, Proposal } from '../api/types';
 import { LevelTag } from '../components/Insights';
 import { Icon, type IconName } from '../components/icons';
 import { Ring, Status, Steps, Table } from '../components/ui';
-import { DECISIONS, day, inr, stepName } from '../format';
+import { DECISIONS, day, daysLeft, inr, stepName } from '../format';
 import { go, useLoad } from '../hooks';
 
 interface Row { c: Case; name: string | null; waiting?: Proposal; score?: CaseScore; days: number | null }
@@ -26,8 +26,6 @@ async function load(): Promise<{ rows: Row[]; metrics: Partial<PortfolioMetrics>
   }));
   return { rows, metrics };
 }
-
-const daysLeft = (n: number) => (n < 0 ? 'The time limit has passed' : n === 0 ? 'Today is the last day' : n === 1 ? '1 day left' : `${n} days left`);
 
 function Next({ row: { c, name, waiting, score, days } }: { row: Row }) {
   return <section className="hero next">

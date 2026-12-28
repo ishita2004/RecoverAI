@@ -16,6 +16,7 @@ import server
 from test_server import as_user, decide, get, pending, reject, wait_stage
 
 SEEN, ASKED, MODE = [], [], {"status": 200, "busy": 0, "eligibility": "eligible"}
+FORMATS: set[str] = set()  # the answer formats that were asked for
 
 
 class PretendModel(BaseHTTPRequestHandler):
@@ -34,6 +35,7 @@ class PretendModel(BaseHTTPRequestHandler):
         if "temperature" in body:  # like newer models
             return self.reply(400, {"error": {"message": "Unsupported value: 'temperature'"}})
         text = body["messages"][1]["content"]
+        FORMATS.add(body["response_format"]["type"])
         found = re.search(r'<document id="(D-\d+)" type="[^"]+" page="1">\n[^<]*failed to stop', text)
         evidence = [{"document_id": found[1], "page": 1, "fact": "The van driver failed to stop"}] if found else []
         if "Draft a" in text or "The other side has replied" in text:
@@ -66,6 +68,8 @@ def client():
         m.setenv("MODEL_BASE_URL", f"http://127.0.0.1:{web.server_port}/v1")
         m.setenv("MODEL_API_KEY", "pretend-key")
         m.setenv("MODEL_NAME", "pretend-model")
+        m.setenv("MODEL_FOR_SAMPLES", "")
+        m.setenv("MODEL_RESPONSE_FORMAT", "json_schema")
         m.setattr("model.WAITS", (0.1, 0.1, 0.1))
         server.MODEL_CONNECTED, server.START_WAIT_SECONDS = True, 0.5
         with TestClient(server.app) as c:
@@ -187,3 +191,21 @@ def test_model_problem_is_explained_and_the_case_can_continue(client):
     MODE.update(status=200, busy=2)
     add(client, case, "notes.txt", b"Notes.", "text/plain", "claim_notes")
     pending(client, "fault_split", case)
+
+
+def test_the_strict_answer_format_is_asked_for(client):
+    FORMATS.clear()
+    case = new_case(client, "CL-STRICT")
+    add(client, case, "notes.txt", b"The van driver failed to stop and hit our car.", "text/plain", "claim_notes")
+    pending(client, "fault_split", case)
+    assert "json_schema" in FORMATS
+
+
+def test_a_setting_keeps_the_samples_on_the_prepared_answers(client, monkeypatch):
+    model = server.ModelForCase()
+    server._current_case.set(server.SAMPLE_CASE_ID)
+    assert model.name == "pretend-model"
+    monkeypatch.setenv("MODEL_FOR_SAMPLES", "no")
+    assert model.name == server.PreparedAnswers.name
+    server._current_case.set("C-9999")
+    assert model.name == "pretend-model"  # a new claim still uses the model

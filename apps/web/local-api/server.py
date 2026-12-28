@@ -80,6 +80,7 @@ import cautions  # noqa: E402
 import cheat  # noqa: E402
 import court  # noqa: E402
 import court_cases  # noqa: E402
+import desk  # noqa: E402
 import finder  # noqa: E402
 import history  # noqa: E402
 import insights  # noqa: E402
@@ -171,15 +172,18 @@ class ModelForCase:
 
     def _choose(self) -> Any:
         case_id = _current_case.get()
-        prepared = case_id in X.samples or ((case_id == SAMPLE_CASE_ID or case_id in X.opened) and not X.model_answers)
+        # MODEL_FOR_SAMPLES=no in .env keeps these two kinds on the prepared answers too, for a small or slow model.
+        live = X.model_answers and os.environ.get("MODEL_FOR_SAMPLES", "").lower() != "no"
+        prepared = case_id in X.samples or ((case_id == SAMPLE_CASE_ID or case_id in X.opened) and not live)
         return self.connected if self.connected and not prepared else self.prepared
 
     @property
     def name(self) -> str:
         return self._choose().name
 
-    async def complete_json(self, prompt_id: str, system: str, user: str) -> dict[str, Any]:
-        return await self._choose().complete_json(prompt_id, system, user)
+    async def complete_json(self, prompt_id: str, system: str, user: str, schema: dict[str, Any] | None = None) -> dict[str, Any]:
+        client = self._choose()
+        return await (client.complete_json(prompt_id, system, user, schema) if client is self.connected else client.complete_json(prompt_id, system, user))
 
 
 def _model_answers() -> bool:
@@ -1155,6 +1159,13 @@ async def inbox():
 # Browsers on other sites cannot call these: JSON needs CORS, which only allows the web app.
 @app.post("/other-side/reply", status_code=202)
 async def demo_reply(body: ReplyIn):
+    for e in reversed([e for e in STORE.events if e["case_id"] == body.case_id]):  # a second click must not send the same letter again
+        if e["action"] == "action_result" and e["details"].get("action_type") == "send_reply":
+            break
+        if e["action"] == "document_added" and e["actor"] == "other_side":
+            letter = next((d for d in _case_file(body.case_id)["documents"] if d["id"] == e["details"]["document_id"]), None)
+            if letter and " ".join(p["text"] for p in letter["pages"]).strip() == body.text.strip():
+                raise ApiError(409, "conflict", "This reply was already sent. Wait for the answer.")
     return await receive_reply(body)
 
 
@@ -1174,6 +1185,29 @@ async def demo_payment(body: PaymentIn):
     if body.amount_minor > room:
         raise ApiError(409, "conflict", f"This is too much. Only Rs {room // 100:,} is still open on this case.")
     return await receive_payment(body)
+
+
+# ------------------------------------------------------------------ my day and the papers of a case (PROPOSED by role A)
+
+@app.get("/my-day")
+async def my_day(user: User = Depends(signed_in)):
+    """What needs this person now. Role D's rule says who may decide."""
+    files = {c: STORE.case_file(c) for c in list(STORE._cases)}
+    settled = {c for c, i in X.injuries.items() if i["decision"]}
+    rows = [{"file": f, "limit": rule_inputs.compute(f)["limitation_date"], "cautions": [x for x in _cautions(c) if not (x["key"] == "injury" and c in settled)]}
+            for c, f in files.items() if f["case"]["stage"] in OPEN_STAGES]
+    day = desk.my_day(user, list(USERS.values()), rows, STORE.events, date.today())
+    mine = day.pop("mine") | {c for c, f in files.items() if f["case"].get("owner_id") == user.id}
+    name = lambda c: next((p["name"] for p in files[c]["parties"] if p["role"] == "third_party"), None)  # noqa: E731
+    return {**day, "news": [{"case_id": c, "name": name(c), **n} for c, n in day["news"].items() if c in mine]}
+
+
+@app.get("/cases/{case_id}/papers")
+async def case_papers(case_id: str, _: User = Depends(signed_in)):
+    """Role C's checklist, looked at now, so a paper that was just added counts at once."""
+    f = _case_file(case_id)
+    checked = next((p["output"].get("checklist") for p in reversed(f["proposals"]) if p["agent"] == "liability"), None)
+    return {"case_id": case_id, "items": (rows := desk.papers(f, checked)), "here": sum(r["here"] for r in rows), "total": len(rows)}
 
 
 # ------------------------------------------------------------------ missed money, replay, courtroom, cheating (PROPOSED by role A)

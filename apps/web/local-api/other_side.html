@@ -2,7 +2,7 @@
 <style>body{font:16px/1.5 "Segoe UI",system-ui,sans-serif;background:#f3f5f2;color:#13211d;max-width:760px;margin:32px auto;padding:0 16px}
 section{background:#fff;border-radius:20px;padding:22px;margin:0 0 10px}h1,h2{letter-spacing:-.02em;margin:0 0 8px}h2{font-size:19px}pre{white-space:pre-wrap;font:14px/1.6 Consolas,monospace;background:#f3f5f2;padding:16px;border-radius:12px}
 label{display:block;font-weight:600;margin:10px 0 4px}input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1px solid #93a29c;border-radius:12px}
-button{font:inherit;font-weight:600;background:#13211d;color:#fff;border:0;border-radius:99px;padding:10px 20px;margin-top:12px;cursor:pointer}#msg{min-height:1.5em;font-weight:600}</style>
+button{font:inherit;font-weight:600;background:#13211d;color:#fff;border:0;border-radius:99px;padding:10px 20px;margin-top:12px;cursor:pointer}#msg{position:sticky;top:10px;margin:0 0 10px;font-weight:600;background:#13211d;color:#fff;border-radius:14px;padding:12px 18px}#msg:empty{display:none}button:disabled{opacity:.5;cursor:default}</style>
 <h1>The other side</h1><p>Demo page. Pretend you are the other driver's insurer: read the letter, then reply or pay.</p><p id="msg" role="status"></p>
 <section><h2>Inbox</h2><div id="inbox">Loading</div></section>
 <section><label for="case">Case</label><input id="case" value="C-1042"></section>
@@ -11,7 +11,7 @@ button{font:inherit;font-weight:600;background:#13211d;color:#fff;border:0;borde
 <section><h2>Make a payment</h2><label for="amount">Amount in rupees</label><input id="amount" inputmode="numeric" placeholder="For example 100000"><button id="pay">Pay</button></section>
 <script>
 const $=i=>document.getElementById(i);
-async function send(path,body,ok){try{const r=await fetch('/other-side/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();$('msg').textContent=r.ok?ok:j.error.message}catch{$('msg').textContent='The local API did not answer.'}}
+async function send(path,body,ok){const all=document.querySelectorAll('button');all.forEach(b=>b.disabled=true);$('msg').textContent='Sending';try{const r=await fetch('/other-side/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();$('msg').textContent=r.ok?ok:j.error.message}catch{$('msg').textContent='The local API did not answer.'}all.forEach(b=>b.disabled=false)}
 $('reply').onclick=()=>send('reply',{case_id:$('case').value.trim(),text:$('text').value},'Reply sent. The Ask agent is writing an answer.');
 const rupees=i=>{const a=$(i).value.replace(/[,\s]/g,'');if(/^[1-9]\d{0,10}$/.test(a))return a;$('msg').textContent='Enter whole rupees, for example 100000.'};
 $('sendoffer').onclick=()=>{const a=rupees('offer');if(!a)return;

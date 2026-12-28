@@ -10,6 +10,7 @@ import { ConfidencePanel, InsightsView } from '../components/Insights';
 import { MoneyPicture } from '../components/MoneyPicture';
 import { BlockedCard, ProposalCard, type Draft } from '../components/ProposalCard';
 import { CourtRoom } from '../components/Court';
+import { PapersPanel } from '../components/Papers';
 import { ReplayPanel } from '../components/Replay';
 import { InjuryPanel, SettlementPanel } from '../components/Settlement';
 import { SealedHistory } from '../components/SealedHistory';
@@ -18,7 +19,7 @@ import { WhatIfPanel } from '../components/WhatIf';
 import { AGENTS, day, inr, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
 
-const TABS = { decision: 'Evidence and decision', accident: 'Accident', court: 'Courtroom', insights: 'Insights', money: 'Money', history: 'History' };
+const TABS = { decision: 'Evidence and decision', papers: 'Papers', accident: 'Accident', court: 'Courtroom', insights: 'Insights', money: 'Money', history: 'History' };
 
 /** Loads the money picture again whenever `version` changes, which happens when the case changes. */
 function Picture({ id, version, stopped }: { id: string; version: string; stopped: boolean }) {
@@ -109,6 +110,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     </div>
 
     {tab !== 'decision' && <div key={tab} className="tab-in">
+    {tab === 'papers' && <PapersPanel caseId={c.id} over={over} onSource={(s) => { setPicked(s); setTab('decision'); }} onAdded={reload} />}
     {tab === 'accident' && <ReplayPanel caseId={c.id} papers={version} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
     {tab === 'court' && <CourtRoom caseId={c.id} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
 

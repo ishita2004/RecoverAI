@@ -25,10 +25,11 @@ export function DocumentViewer({ source }: { source: Evidence }) {
     const pages = data.text.split('\f');
     const text = pages[page - 1] ?? '';
     const at = text.toLowerCase().indexOf(source.fact.toLowerCase());
-    const marked = page === source.page && at >= 0;
+    const whole = !source.fact; // Opened from the list of papers, so there is no quote to mark.
+    const marked = !whole && page === source.page && at >= 0;
     body = <>
       <div className="page">{marked ? <>{text.slice(0, at)}<mark>{text.slice(at, at + source.fact.length)}</mark>{text.slice(at + source.fact.length)}</> : text}</div>
-      {page === source.page && !marked && <p className="notice" style={{ marginTop: 12 }}>These exact words are not on this page. The agent may have shortened them, so please read the original.</p>}
+      {page === source.page && !marked && !whole && <p className="notice" style={{ marginTop: 12 }}>These exact words are not on this page. The agent may have shortened them, so please read the original.</p>}
       {pages.length > 1 && <div className="pager"><button className="btn" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous page</button>
         <span>Page {page} of {pages.length}</span><button className="btn" disabled={page >= pages.length} onClick={() => setPage(page + 1)}>Next page</button></div>}
     </>;

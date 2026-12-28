@@ -182,3 +182,18 @@ export interface PortfolioMetrics {
   deadlines: { case_id: string; limitation_date: string | null; days_left: number | null; recoverable_minor: number | null }[];
   waiting: { decision_type: DecisionType; count: number }[];
 }
+
+/** PROPOSED: GET /my-day. `days_left` is null when the time limit is not known. */
+export interface DayRow { case_id: string; name: string | null; days_left: number | null; recoverable_minor: number | null }
+export interface MyDay {
+  decide: (DayRow & { decision_type: DecisionType; waiting_days: number; look_closer: string[] })[];
+  /** Things a fixed check found that this role must settle, on cases where the next decision is not theirs. */
+  settle: (DayRow & { title: string; action: string })[];
+  limits: DayRow[];
+  news: { case_id: string; name: string | null; kind: 'letter' | 'offer' | 'payment'; amount_minor: number | null; days_ago: number }[];
+  missing: (DayRow & { items: string[] })[];
+  others: { who: string; count: number }[];
+}
+/** PROPOSED: GET /cases/{id}/papers. `type` is null for something that is not a paper. */
+export interface PaperRow { item: string; here: boolean; type: string | null; why: string; ask: string; documents: ReadDocument[]; added_later: boolean }
+export interface PaperCheck { case_id: string; items: PaperRow[]; here: number; total: number }

@@ -46,7 +46,7 @@ test('pointing at an agent opens its card, and leaving closes it', () => {
   expect(container.querySelector('.peek-card .on')!.textContent).toContain('still open');
 });
 
-test.each([['specialist', 'Open the case queue', '#/'], ['admin', 'Open people and access', '#/people']] as const)('Home works from any page for a %s, and leads on', async (role, start, next) => {
+test.each([['specialist', 'Open my day', '#/my-day'], ['admin', 'Open people and access', '#/people']] as const)('Home works from any page for a %s, and leads on', async (role, start, next) => {
   const { App } = await import('../src/App');
   vi.spyOn(api, 'me').mockResolvedValue({ id: 'U-1', email: 'a@example.com', name: 'Asha Menon', role, authority_limit_minor: 0, created_at: '' });
   sessionStorage.setItem('recoverai_token', 'x');

@@ -62,10 +62,10 @@ class ConnectedModel:
         self.settings = ModelSettings.from_env()
         self.name = self.settings.model_name
 
-    async def complete_json(self, prompt_id: str, system: str, user: str) -> dict:
+    async def complete_json(self, prompt_id: str, system: str, user: str, schema: dict | None = None) -> dict:
         transport = _Transport()  # one per request, because cases can run at the same time
         try:
-            answer = await OpenAICompatibleClient(self.settings, transport).complete_json(prompt_id, system, user)
+            answer = await OpenAICompatibleClient(self.settings, transport).complete_json(prompt_id, system, user, schema)
             if isinstance(answer.get("conflicts"), list):
                 answer["conflicts"] = [c for c in answer["conflicts"] if not says_nothing(c)]
             return answer

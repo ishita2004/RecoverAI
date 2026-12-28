@@ -1,7 +1,7 @@
 """Turns the words of the papers into a moving drawing of the accident. PROPOSED by role A, not in contract 1.0.
 
 Fixed checks, no AI: they look for a known kind of accident and pick one sentence for each moment. The web app draws it.
-If the papers do not say enough, there is no drawing. If two papers tell it differently, both versions are given.
+If the papers do not say enough, or it is not clear who caused it, there is no drawing. If two papers tell it differently, both versions are given.
 It is not to scale, never evidence, and nothing here is used for the fault share."""
 
 import re
@@ -58,6 +58,46 @@ def _our_number(everything: str, other: str | None) -> str:
     """'1' or 'A' is our customer's vehicle, unless the papers name the other side beside it."""
     m = re.search(r"\bvehicle (1|a)\b(.{0,90}?)(?=\bvehicle (?:2|b)\b|$)", everything, re.I | re.S)
     return "2|b" if m and other and other.lower() in m[2].lower() else "1|a"
+
+
+_FAULT = re.compile(  # clear mistakes only, so "was a little fast" or "braked late" does not count
+    r"\b(?:jumped|ran|crossed|ignored)\b[^.]{0,20}\b(?:red|signal|light)\b|\b(?:crossed|drove|went|entered|passed)\b(?:(?!green|vehicle|while)[^.]){0,40}\bred\b"
+    r"|\bwithout (?:looking|stopping|giving way|signalling|a signal|slowing)\b|\b(?:failed to|did not) (?:stop|give way|yield|look|slow)\b|\bwrong side\b"
+    r"|\brevers(?:ed|ing) (?:into|onto|out)\b|\b(?:was|were) (?:fined|charged|careless|drunk|at fault|responsible)\b"
+    r"|(?<!was )(?<!were )(?<!been )(?<!got )\b(?:hit|struck)\b[^.]{0,60}\bfrom behind\b|\binto the back of\b", re.I)
+
+
+def _named_before(s: dict[str, Any], end: int, ours: str, names: dict[str, str | None]) -> tuple[str, int] | None:
+    """("ours" or "theirs", where the name ends) for the one named last before `end`."""
+    name = lambda role: rf"|\b{re.escape(names[role])}\b" if names.get(role) else ""  # noqa: E731
+    theirs = "1|a" if ours == "2|b" else "2|b"
+    us = rf"\b(?:our|the) (?:customer|policyholder)(?:'s (?:own )?\w+)?\b|\bvehicle (?:{ours})\b{name('policyholder')}"
+    them = rf"\bvehicle (?:{theirs})\b|\bthe other (?:car|driver|vehicle|side)\b|\b(?:truck|lorry|van|bus|minibus|cab|taxi|tractor|forklift)\b{name('third_party')}"
+    me = r"|\b(?:I|my car)\b" if "policyholder" in s["type"] or s["type"] == "statement" else ""
+    before = list(re.finditer(rf"(?P<us>{us}{me})|(?P<them>{them})", s["text"][:end], re.I))
+    return ("ours" if before[-1]["us"] else "theirs", before[-1].end()) if before else None
+
+
+def _blamed(sentences: list[dict[str, Any]], ours: str, names: dict[str, str | None]) -> set[str]:
+    """Who made a clear mistake: "ours", "theirs" or both. Only the most trusted paper that names somebody counts."""
+    found: dict[int, set[str]] = {}
+    for s in sentences:
+        for mistake in _FAULT.finditer(s["text"]):
+            if who := _named_before(s, mistake.start(), ours, names):
+                found.setdefault(s["group"], set()).add(who[0])
+    return found[min(found)] if found else set()
+
+
+def _did_it(kind: str, main: dict[str, Any], ours: str, names: dict[str, str | None]) -> str | None:
+    """Who does it in the main sentence, for papers that name no clear mistake. None when it is not clear."""
+    if kind == "falling_load":
+        return "theirs"
+    m = dict(KINDS)[kind].search(main["text"]) or _MOMENTS[0][2].search(main["text"])
+    who = _named_before(main, m.start(), ours, names) if m else None
+    if not who or re.search(r"\b(?:met|collided)\b", main["text"], re.I):
+        return None
+    was_hit = kind == "rear_end" and re.search(r"\b(?:was|were|been|got)\b(?: hit| struck)?\s*$", main["text"][who[1]:m.start()], re.I)
+    return {"ours": "theirs", "theirs": "ours"}[who[0]] if was_hit else who[0]
 
 
 def _moment(name: str, at: int, s: dict[str, Any]) -> dict[str, Any]:
@@ -121,6 +161,10 @@ def build(case_file: dict[str, Any]) -> dict[str, Any] | None:
             "still": "ours" if any(_STILL.search(t) and not re.search(r"\b(truck|lorry|van|bus) (?:of .+ )?was standing\b", t, re.I) for t in behind) else None}
 
     stories = _two_stories(kind, usable)
+    # A wrong drawing is worse than none, so the papers must agree with it. Two stories are shown side by side instead.
+    blamed = _blamed(everything, ours, names)
+    if (blamed == {"ours"} if stories else (blamed or {_did_it(kind, main, ours, names)}) != {base["doer"]}):
+        return None
     versions = []
     for label, said, different in stories or [("", None, {})]:
         others = {id(s) for _, s, _ in stories if s is not said}

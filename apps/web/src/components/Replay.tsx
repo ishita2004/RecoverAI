@@ -111,5 +111,5 @@ export function ReplayPanel({ caseId, papers, onSource }: { caseId: string; pape
   const { data, error, reload } = useLoad(useCallback(async () => ({ replay: await api.replay(caseId) }), [caseId, papers]));
   if (!data) return <Status error={error} retry={reload} />;
   return data.replay ? <ReplayView key={JSON.stringify(data.replay)} replay={data.replay} onSource={onSource} />
-    : <section className="panel"><h2>No drawing yet</h2><p className="muted">The papers do not say enough about how the accident happened. A police report or a witness statement helps the most.</p></section>;
+    : <section className="panel"><h2>No drawing yet</h2><p className="muted">The app only draws an accident when the papers clearly say how it happened and who caused it. A police report or a witness statement helps the most.</p></section>;
 }
