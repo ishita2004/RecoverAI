@@ -4,7 +4,7 @@ import { useMay } from '../roles';
 import { Icon } from './icons';
 
 // The list of types is still open (Q-O5), so other names are allowed.
-const TYPES = ['claim notes', 'police report', 'policy', 'photo', 'repair bill', 'witness statement', 'policyholder statement', 'other driver statement', 'third party policy', 'medical report'];
+export const TYPES = ['claim notes', 'police report', 'policy', 'photo', 'repair bill', 'witness statement', 'policyholder statement', 'other driver statement', 'third party policy', 'medical report'];
 const HINTS: [RegExp, string][] = [
   [/(third|other|tp).*polic|polic.*(third|other)/, 'third party policy'], [/police|fir\b|accident report/, 'police report'], [/witness/, 'witness statement'], [/(other driver|third party).*statement/, 'other driver statement'],
   [/statement/, 'policyholder statement'], [/policy/, 'policy'], [/medical|hospital|injur/, 'medical report'], [/invoice|bill|repair|estimate/, 'repair bill'], [/photo|image|img|dsc|\.(png|jpe?g|webp|gif)$/, 'photo'], [/claim|note/, 'claim notes']];
@@ -13,13 +13,13 @@ export const guessType = (name: string) => HINTS.find(([p]) => p.test(name.toLow
 
 interface Item { key: number; file: File; type: string; state: 'new' | 'sending' | 'added' | 'failed'; text?: string }
 
-/** Takes many files at once. They are sent one by one, because the API takes one file per request. */
-export function DocumentUpload({ caseId, onAdded, waiting }: { caseId: string; onAdded?: () => void; waiting?: boolean }) {
+/** Takes many files at once. They are sent one by one, because the API takes one file per request. `first` is a file that was chosen before. */
+export function DocumentUpload({ caseId, onAdded, waiting, first }: { caseId: string; onAdded?: () => void; waiting?: boolean; first?: { file: File; type: string } }) {
   const { may } = useMay();
-  const [items, setItems] = useState<Item[]>([]);
+  const [items, setItems] = useState<Item[]>(first ? [{ key: 0, ...first, state: 'new' }] : []);
   const [busy, setBusy] = useState(false);
   const [over, setOver] = useState(false);
-  const next = useRef(0);
+  const next = useRef(1);
   const change = (key: number, more: Partial<Item>) => setItems((all) => all.map((x) => (x.key === key ? { ...x, ...more } : x)));
   const add = (files: FileList | null) => { const more = [...(files ?? [])].map((file): Item => ({ key: next.current++, file, type: guessType(file.name), state: 'new' })); if (more.length) setItems((all) => [...all, ...more]); };
   const open = items.filter((x) => x.state === 'new' || x.state === 'failed');

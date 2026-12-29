@@ -51,7 +51,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
   }, [running, reload]);
   // Asked again whenever the case or a suggestion changes. A failure here never hides the rest of the case.
   const version = data && JSON.stringify([data.c, data.proposals.map((p) => p.id + p.status)]);
-  const { data: insights, error: noInsights, reload: again } = useLoad(useCallback(async () => (version ? api.insights(id) : null), [id, version]));
+  const { data: insights, error: noInsights, reload: again } = useLoad(useCallback(async () => (version ? api.insights(id) : null), [id, version, data?.events.length])); // A changed paper is an event too.
   const { data: extras, reload: extrasAgain } = useLoad(useCallback(async () => (version ? api.extras(id) : null), [id, version]));
   const { data: talk } = useLoad(useCallback(async () => (version ? api.letters(id) : null), [id, version, data?.events.length]));
   const [tab, setTab] = useState<Tab>(asTab(open));
@@ -59,6 +59,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
   const [chosen, setChosen] = useState<string | null>(null);
   const [picked, setPicked] = useState<Evidence | null>(null);
   const drafts = useRef<Record<string, Draft>>({}); // Typed text for each suggestion, kept while another one is shown.
+  const [turn, setTurn] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
 
   const back = <a className="link" href="#/">Back to queue</a>;
@@ -81,6 +82,9 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
   };
 
   const toDecision = (p: string) => { show(p); requestAnimationFrame(() => document.querySelector('.two')?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })); };
+
+  // A share that was tried out on the Money tab goes into the decision that waits. The card is made again, so it takes the new number.
+  const useShare = (p: string, pct: number) => { (drafts.current[p] ??= {}).fault = pct; setTurn((n) => n + 1); toDecision(p); };
 
   const changed = (text: string) => { decided(text); extrasAgain(); };
   // Only the newest suggestion can be tried again, and only while nobody works on it.
@@ -109,7 +113,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     <div className="tab-in" hidden={tab !== 'decision'}>
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
-        {current?.output.status === 'blocked' ? <BlockedCard key={current.id} proposal={current} onAgain={retry} /> : current ? <ProposalCard key={current.id + current.status} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} onAgain={retry} talk={talk} papers={data.events.filter((e) => e.action === 'document_added').length} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
+        {current?.output.status === 'blocked' ? <BlockedCard key={current.id} proposal={current} onAgain={retry} /> : current ? <ProposalCard key={`${current.id}${current.status}${turn}`} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} onAgain={retry} talk={talk} papers={data.events.filter((e) => e.action === 'document_added').length} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
           : <section className="panel"><h2>No suggestions yet</h2><p className="muted">No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></section>}
       </div>
       {proposals.length > 1 && <details className="panel all"><summary>All {proposals.length} suggestions</summary><p className="muted small">Everything the agents said on this case. Open an older one to read it.</p><Table head={['Agent', 'Suggestion', 'State', '']}>
@@ -120,19 +124,19 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
 
     {tab !== 'decision' && <div key={tab} className="tab-in">
     {tab === 'letters' && talk && <LettersPanel talk={talk} name={name} caseId={c.id} />}
-    {tab === 'papers' && <PapersPanel caseId={c.id} over={over} onSource={(s) => { setPicked(s); setTab('decision'); }} onAdded={reload} />}
+    {tab === 'papers' && <PapersPanel caseId={c.id} over={over} onAdded={reload} onAgain={decided} />}
     {tab === 'accident' && <ReplayPanel caseId={c.id} papers={version} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
 
     {tab === 'insights' && (insights ? <InsightsView insights={insights} onSource={(p, s) => { show(p); setPicked(s); }} /> : <Status error={noInsights} retry={again} />)}
 
     {tab === 'money' && <>
-      <WhatIfPanel caseId={c.id} version={version} />
+      <WhatIfPanel caseId={c.id} version={version} onUse={useShare} onChanged={changed} />
       <Picture id={c.id} version={JSON.stringify([c, proposals.at(-1)?.id])} stopped={c.stage === 'stopped'} />
       <div className="panel"><Facts items={[['Still recoverable', inr(c.recoverable_minor)], ...(c.stage === 'closed' ? [] : [['Expected net', inr(c.expected_net_minor)] as [string, string]]), ['Recovered so far', inr(c.recovered_minor)], ["Other side's fault", c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`]]} />{!over && <p className="muted small" style={{ margin: '14px 0 0' }}>Still recoverable is what we can still ask for. Expected net is what should be left after the risk and the cost.</p>}</div>
       <div className="panel"><h2>Demands</h2><p className="muted small">Our letters that ask for money.</p>{c.demands.length ? <Table head={['Demand', 'Status', 'Sent (UTC)', '#Amount']}>{c.demands.map((d) => <tr key={d.id}><td className="id">{d.id}</td><td>{words(d.status)}</td><td className="id">{d.sent_at ? time(d.sent_at) : 'Not sent'}</td><td className="num">{inr(d.amount_minor)}</td></tr>)}</Table> : <p className="muted">No demand yet.</p>}</div>
       <div className="panel"><h2>Payments</h2><p className="muted small">Money that came in from the other side.</p>{c.payments.length ? <Table head={['Payment', 'Bank reference', 'Match', '#Amount']}>{c.payments.map((p) => <tr key={p.id}><td className="id">{p.id}</td><td className="id">{p.bank_reference}</td><td>{words(p.match_status)}</td><td className="num">{inr(p.amount_minor)}</td></tr>)}</Table> : <p className="muted">No payment yet.</p>}</div></>}
 
-    {tab === 'history' && <><CaseStory c={c} proposals={proposals} events={events} /><SealedHistory /></>}
+    {tab === 'history' && <><CaseStory c={c} proposals={[...(activity?.earlier ?? []), ...proposals]} events={events} /><SealedHistory /></>}
     </div>}
   </>;
 }

@@ -3,7 +3,7 @@ import type { DecisionType, Proposal } from './api/types';
 /** Short explanations for the case page. They follow the real steps in apps/worker/worker/stages.py, so change them together. */
 
 const FIRST: Partial<Record<DecisionType, string[]>> = {
-  fault_split: ['Read the sources. Click one to see it in its paper.', 'Keep the suggested share, or move the slider if you see it differently.'],
+  fault_split: ['Read the sources. Click one to see it in its paper.', 'Keep the suggested share, or move the slider if you think it is not fair.'],
   eligibility_unclear: ['Read why the agent is not sure, and the sources.', 'Decide if the policy lets us ask for this money.'],
   write_off: ['Compare what we can get with what it costs. The Money tab shows both.', 'Decide if we stop here or go on.'],
   demand_issue: ['Read the letter. You can edit the words, but not the amount.', 'Look at what they may say back, under Before you send.'],
@@ -16,7 +16,7 @@ const FIRST: Partial<Record<DecisionType, string[]>> = {
 export function howTo(p: Proposal | undefined, reasonNeeded?: boolean): string[] {
   const first = p?.decision_type && FIRST[p.decision_type];
   if (!first) return [];
-  return [...first, reasonNeeded ? 'Write a short reason. It is needed here.' : 'Write a reason if you change or reject it.', 'Press Approve or Reject.'];
+  return reasonNeeded ? [...first, 'Write a short reason. It is needed here.', 'Press Approve or Reject.'] : [...first, 'Press Approve. A reason is only needed if you reject it' + (p.decision_type === 'fault_split' ? ' or change the share.' : '.')];
 }
 
 const WAITS = 'Nothing is sent. The case waits until you press Try again or add a paper.';

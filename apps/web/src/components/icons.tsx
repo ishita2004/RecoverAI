@@ -25,6 +25,7 @@ const PATHS = {
   close: 'M6 6l12 12M18 6 6 18',
   bell: 'M6.5 16.5V11a5.5 5.5 0 0 1 11 0v5.5l1.8 1.8H4.7zM10 20.5a2 2 0 0 0 4 0M12 5.5V3.8',
   home: 'M4 11.5 12 4.5l8 7M6.5 9.5v10h11v-10M10 19.5v-5.5h4v5.5',
+  chat: 'M4.5 5.5h15v10.5h-8L7 20v-4H4.5zM8.5 9.5h7M8.5 12.5h4.5',
   arrow: 'M5 12h14M13 6l6 6-6 6',
 } as const;
 export type IconName = keyof typeof PATHS;

@@ -39,6 +39,7 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
   const [letter, setLetter] = useState(typed.letter ?? (out.agent === 'negotiation' ? out.proposal.letter_text : ''));
   const [reason, setReason] = useState(typed.reason ?? '');
   useEffect(() => { if (open) Object.assign(draft, { fault, letter, reason }); }, [open, draft, fault, letter, reason]);
+  const [note, setNote] = useState(Boolean(typed.reason)); // The box for a reason is only there when it is needed or wanted.
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const check = useLetterCheck(p.id, letter, open && out.agent === 'negotiation');
@@ -47,8 +48,15 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
   const changed = out.agent === 'liability' && fault !== out.proposal.third_party_fault_pct ? { ...out.proposal, third_party_fault_pct: fault }
     : out.agent === 'negotiation' && letter !== out.proposal.letter_text ? { ...out.proposal, letter_text: letter } : null;
 
+  const newShare = out.agent === 'liability' && changed !== null;
+  const askWhy = reasonNeeded || newShare || note;
+
   async function decide(decision: Decision) {
-    if ((decision !== 'approve' || reasonNeeded) && !reason.trim()) return setError(decision === 'approve' ? 'Something on this case needs a closer look, so write a reason first.' : 'Add a reason first.');
+    // A plain approval is one click. Other words in a letter need no reason either: the history keeps both versions.
+    if (!reason.trim() && (decision === 'reject' || reasonNeeded || newShare)) {
+      setNote(true);
+      return setError(decision === 'reject' ? 'Write why you reject it, then press Reject again.' : newShare ? 'Write why you changed the share.' : 'There is a serious warning on this case, so write a reason first.');
+    }
     if (out.agent === 'negotiation' && decision !== 'reject' && !letter.trim()) return setError('The letter is empty.');
     setBusy(true);
     setError(null);
@@ -85,15 +93,18 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
       <div className="split" aria-hidden="true"><div className="them" style={{ width: `${fault}%`, padding: fault ? undefined : 0 }}>{fault > 25 ? `Other side ${fault}%` : ''}</div>{fault < 100 && <div className="us">{fault <= 90 ? 'Us' : ''}</div>}</div>
       <label htmlFor="fault">Other side's share: {fault}%</label>
       <input id="fault" type="range" min={0} max={100} value={fault} onChange={(e) => setFault(Number(e.target.value))} />
-      <p className="muted small">This is their part of the blame. At {fault}% we ask for {fault}% of the loss.</p></>}
+      <p className="muted small">This is their part of the blame. At {fault}% we ask for {fault}% of the loss.</p>
+      <p className={fault === out.proposal.third_party_fault_pct ? 'muted small' : 'notice'}>{fault === out.proposal.third_party_fault_pct ? 'Do you think the AI is biased or missed something? Move the slider and write why. You can also reject it, and the agent looks again.'
+        : `The AI suggested ${out.proposal.third_party_fault_pct}%. You chose ${fault}%. Write why below, so everybody can follow it.`}</p></>}
 
     {out.agent === 'negotiation' && <Letter proposal={out.proposal} to={names[out.proposal.recipient] ?? out.proposal.recipient} letter={letter} setLetter={setLetter} plain={p.versions.prompt.startsWith('plain-letter')} open={open}>
       {check.result && <LetterCheck result={check.result} checking={check.checking} onFix={setLetter} />}</Letter>}
     {out.agent === 'negotiation' && out.proposal.kind === 'demand' && open && <BeforeSend proposalId={p.id} papers={papers} onSource={onSource} />}
 
     {open ? <>
-      <label htmlFor="reason">Reason</label>
-      <textarea id="reason" rows={2} value={reason} placeholder={reasonNeeded ? 'Needed here. Write what made you decide.' : 'Needed if you change or reject'} onChange={(e) => setReason(e.target.value)} />
+      {askWhy ? <><label htmlFor="reason">Reason</label>
+        <textarea id="reason" rows={2} value={reason} placeholder={reasonNeeded || newShare ? 'Needed here. Write what made you decide.' : 'Needed only if you reject'} onChange={(e) => setReason(e.target.value)} /></>
+        : <p className="add-note"><button className="link" onClick={() => setNote(true)}>Add a note</button> <span className="muted small">You do not need one to approve.</span></p>}
       {error && <div className="error" role="alert">{error}</div>}
       {after && <p className="muted small after"><b>If you approve:</b> {after[0]}<br /><b>If you reject:</b> {after[1]}</p>}
       <div className="btns" style={{ marginTop: 14 }}>

@@ -88,3 +88,37 @@ def test_only_signed_in_people_and_real_cases(client):
     assert client.get("/my-day").status_code == 401 and client.get("/cases/C-1042/papers").status_code == 401
     assert client.get("/cases/C-0/papers", headers=as_user(1)).status_code == 404
     assert "output" not in json.dumps(day(client, 1))
+
+
+def test_the_papers_page_lists_every_file_and_each_one_opens(client):
+    for case in server.STORE._cases:
+        files = get(client, f"/cases/{case}/papers")["files"]
+        assert [f["id"] for f in files] == [d["id"] for d in server.STORE.case_file(case)["documents"]]
+        assert all(client.get(f"/documents/{f['id']}/content", headers=as_user(1)).status_code == 200 for f in files)
+    stopped = get(client, "/cases/C-1022/papers")
+    assert "policy" in {f["type"] for f in stopped["files"]}
+    them = stopped["other_side"]
+    assert (them["name"], them["insurer"], them["typed"]) == ("Palmgrove Builders", "Demo Trade Insurance", False)
+    assert "Schedule B: Palmgrove Builders." in [x["fact"] for x in them["lines"]]
+
+
+def test_the_insurer_is_found_in_the_papers_also_over_a_line_break():
+    text = "Page one.\nThe van of Maple Movers is insured with Riverstone\nExample Insurance. Nobody was hurt."
+    case = {"parties": [{"role": "third_party", "name": "Maple Movers", "insurer": "Riverstone Example Insurance", "contact": None}],
+            "documents": [{"id": "D-1", "type": "police_report", "pages": [{"page": 1, "text": text}]}]}
+    them = desk.other_side(case, {"same_company": False}, True)
+    assert them["lines"][0]["fact"] == "The van of Maple Movers is insured with Riverstone\nExample Insurance." and them["lines"][0]["fact"] in text
+    assert them["same_company"] is False and them["policy_no"] is None and desk.other_side({"parties": [], "documents": []}, {}, False) is None
+
+
+def test_the_other_sides_policy_is_kept_and_shown(client):
+    claim = {"id": "CL-POLICY", "loss_type": "motor_damage", "loss_date": "2026-11-02", "jurisdiction": "DEMO", "paid_minor": 100, "deductible_minor": 0, "salvage_minor": 0, "currency": "INR"}
+    case = client.post("/claims/import", headers=as_user(1), json=claim).json()["id"]
+    body = {"third_party_insurer": "Lotus Demo Insurance", "third_party_policy_no": " LDI-77 ", "third_party_contact": "claims@example.com"}  # Without a name.
+    assert client.post(f"/cases/{case}/details", headers=as_user(1), json=body).status_code == 201
+    text = b"Motor policy (demo)\nPolicy number: LDI-77\nCovers damage to others."
+    assert client.post(f"/cases/{case}/documents", headers=as_user(1), files={"file": ("p.txt", text, "text/plain")}, data={"type": "third_party_policy"}).status_code == 201
+    page = get(client, f"/cases/{case}/papers")
+    them, row = page["other_side"], next(r for r in page["items"] if r["type"] is None)
+    assert (them["name"], them["insurer"], them["policy_no"], them["contact"], them["typed"]) == (None, "Lotus Demo Insurance", "LDI-77", "claims@example.com", True)
+    assert [x["fact"] for x in them["lines"]] == ["Policy number: LDI-77"] and [d["type"] for d in row["documents"]] == ["third_party_policy"]

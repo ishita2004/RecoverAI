@@ -140,6 +140,7 @@ test('typed text survives polling and a visit to another tab', async () => {
   const served = serve(caseWith({ stage: 'demand' }), letter, { running: { agent: 'negotiation', started_at: T, documents: [] }, runs: [] });
   render(<CasePage id="C-1" />);
   fireEvent.change(await screen.findByLabelText('Letter'), { target: { value: 'My own words' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Clearer' } });
   const before = served.activity.mock.calls.length;
   for (let i = 0; i < 4; i++) await act(() => vi.advanceTimersByTimeAsync(1000));
@@ -173,6 +174,7 @@ test('typed text is kept while another agent is shown', async () => {
   serve(caseWith({ stage: 'demand' }), [...proving('approved'), made('negotiation', 'pending')], null);
   render(<CasePage id="C-1" />);
   fireEvent.change(await screen.findByLabelText('Letter'), { target: { value: 'Mine' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Add a note' }));
   fireEvent.change(screen.getByLabelText('Reason'), { target: { value: 'Clearer' } });
   fireEvent.click(screen.getByRole('button', { name: /^Prove agent/ }));
   expect(screen.queryByLabelText('Letter')).toBeNull();

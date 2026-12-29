@@ -113,7 +113,8 @@ def test_the_report_works_without_a_font_for_the_rupee_sign(client, monkeypatch)
 @pytest.mark.parametrize("text", [
     'D-2007 says "Vehicle 1 was driving a little above the speed limit." while D-2011 does not mention any speeding by Vehicle 1 (only that the pickup "suddenly came out of a driveway").',
     "Witness 2 says our customer was going fast. Witness 1 does not mention it.",
-    'D-2338 p1 says "Vehicle 1 was driving a little above the speed limit." while D-2340 p1 and D-2342 p1 do not mention any speeding by Vehicle 1.'])
+    'D-2338 p1 says "Vehicle 1 was driving a little above the speed limit." while D-2340 p1 and D-2342 p1 do not mention any speeding by Vehicle 1.',
+    'D-7 page 1 says "Vehicle 1 was a little above the speed limit." while D-11 page 1 does not mention any speed issue (it only says "I was going straight.").'])
 def test_leaving_something_out_is_not_a_contradiction(text):
     assert insights.only_left_out(text)
 
@@ -125,7 +126,8 @@ def test_leaving_something_out_is_not_a_contradiction(text):
     "Witness 2 gives a different signal colour",
     "The police say the light was red, the witness says it was green, and the notes do not mention it.",
     "The police report contradicts the driver, who does not mention the red light.",
-    "D-1 says red. D-2 does not say red, it states green."])
+    "D-1 says red. D-2 does not say red, it states green.",
+    "D-1 says red. D-2 does not say red, it only says green."])
 def test_everything_else_counts_as_a_real_disagreement(text):
     assert not insights.only_left_out(text)
 

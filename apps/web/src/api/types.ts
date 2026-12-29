@@ -88,7 +88,9 @@ export interface Talk {
 export interface ReadDocument { id: string; type: string }
 /** GET /cases/{id}/activity: what the agents are doing and did, oldest run first. */
 export interface AgentRun { agent: Agent; proposal_id: string; status: 'ready' | 'needs_review' | 'blocked'; started_at: string; finished_at: string; documents: ReadDocument[] }
-export interface Activity { running: { agent: Agent; started_at: string; documents: ReadDocument[] } | null; runs: AgentRun[] }
+export interface Activity { running: { agent: Agent; started_at: string; documents: ReadDocument[] } | null; runs: AgentRun[];
+  /** Suggestions from before the agents read the papers again. They no longer count and are only for the history. */
+  earlier?: Proposal[] }
 
 export type Level = 'high' | 'medium' | 'low';
 /** The points add up to the score. `papers` is only there once the Prove agent has finished. */
@@ -110,10 +112,10 @@ export interface Insights {
   /** True when the waiting decision needs a written reason. The API checks it too. */
   reason_needed?: boolean;
 }
-export interface Caution { key: 'same_insurer' | 'not_covered' | 'injury' | 'no_proof' | 'papers_differ' | 'copied_paper'; title: string; text: string; action: string; who: Role; sources: Evidence[] }
+export interface Caution { key: 'same_insurer' | 'not_covered' | 'injury' | 'no_proof' | 'papers_differ' | 'copied_paper' | 'waiver' | 'paper_changed'; title: string; text: string; action: string; who: Role; sources: Evidence[] }
 
 /** POST /cases/{id}/details: what the import in contract 1.0 cannot carry (Q-O1). Only before the agents start. */
-export interface ClaimDetails { third_party_name: string; third_party_insurer: string; same_company: boolean; injury: 'yes' | 'no' | 'not_known' }
+export interface ClaimDetails { third_party_name: string; third_party_insurer: string; third_party_policy_no: string; third_party_contact: string; same_company: boolean; injury: 'yes' | 'no' | 'not_known' }
 
 /** GET /cases/{id}/extras: the newest offer beside the choice to keep asking, and injury money, which stays apart from the claim. */
 export interface Extras {
@@ -152,6 +154,14 @@ export interface Replay {
 export interface Notice { id: string; kind: 'decide' | 'stuck' | 'limit' | 'closed'; case_id: string; name: string | null; title: string; text: string; at: string; read: boolean }
 export interface Notices { items: Notice[]; new: number }
 
+/** GET /assistant and POST /assistant/ask: Ask RecoverAI. `kind` says where the answer comes from: the AI model, the records, or a no. */
+export interface AssistantHello { about: string; questions: string[]; case_id: string | null }
+export interface AssistantSource { n: number; label: string; text: string; path: string | null; case_id: string | null; source: Evidence | null }
+export interface AssistantAnswer {
+  kind: 'ai' | 'records' | 'not_found' | 'refused'; answer: { text: string; sources: number[] }[]; sources: AssistantSource[];
+  note: string | null; ask: { name: string; role: Role }[]; follow: string[]; case_id: string | null;
+}
+
 /** POST /proposals/{id}/before-send: what they may say against our first letter. `say` is null when the papers give them nothing. */
 export interface BeforeSend { say: string | null; source: Evidence | null; weak_point: string; help: string; model: string; made_at: string; papers: number }
 
@@ -164,6 +174,8 @@ export interface CheatResult { caught: boolean; headline: string; guards: { name
 /** GET /cases/{id}/what-if: the money for every fault share from 0 to 100, calculated by the fixed rules. */
 export interface WhatIf {
   /** The fault share now: confirmed by a person, or only suggested by the agent. */
+  /** `change`: with the decision that waits (`proposal_id`), at once, or not at all (`why_not`). `suggested_pct` is what the AI said. */
+  change?: 'decision' | 'now' | null; why_not?: string | null; proposal_id?: string | null; suggested_pct?: number | null; confirmed_by?: string | null;
   now_pct: number | null; confirmed: boolean; chance_pct: number; real_chance_pct: number; remaining_cost_minor: number; worth_from_pct: number | null;
   rows: { fault_pct: number; recoverable_minor: number; expected_net_minor: number; go_on: boolean }[];
 }
@@ -211,4 +223,11 @@ export interface MyDay {
 }
 /** PROPOSED: GET /cases/{id}/papers. `type` is null for something that is not a paper. */
 export interface PaperRow { item: string; here: boolean; type: string | null; why: string; ask: string; documents: ReadDocument[]; added_later: boolean }
-export interface PaperCheck { case_id: string; items: PaperRow[]; here: number; total: number }
+/** `files` is every file of the case. `other_side` is not a file: `lines` are the places in the papers that name them. */
+export interface PaperFile { id: string; type: string; pages: number; added_at: string | null; added_by: string | null; read?: boolean }
+/** A paper that was taken off the case. It can still be opened. `new_id` is the paper that replaced it. */
+export interface RemovedPaper { id: string; type: string; pages: number; at: string; by: string | null; reason: string; new_id: string | null }
+export interface PaperCheck { case_id: string; items: PaperRow[]; here: number; total: number; files?: PaperFile[]; other_side?: OtherSide | null;
+  /** Why the papers cannot be changed any more, or null. `read_again`: a paper was changed after an agent read it. */
+  locked?: string | null; removed?: RemovedPaper[]; read_again?: { text: string; why_not: string | null } | null }
+export interface OtherSide { name: string | null; insurer: string | null; policy_no: string | null; contact: string | null; same_company: boolean | null; typed: boolean; lines: (Evidence & { type: string })[] }

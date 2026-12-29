@@ -20,9 +20,9 @@ export const startPage = (role: Role) => WORK[role].pages[0][0];
 /** A case opens from the queue, so whoever has the queue may open a case. */
 export const mayOpen = (role: Role, page: string) => page === 'home' || WORK[role].pages.some(([path]) => path === (page === 'cases' || page === 'sign-in' ? '' : page));
 
-type Action = 'add_papers' | 'new_claim' | 'try_again' | 'choose_offer' | 'add_injury' | 'decide_injury';
+type Action = 'add_papers' | 'edit_papers' | 'change_fault' | 'new_claim' | 'try_again' | 'choose_offer' | 'add_injury' | 'decide_injury';
 const ACTIONS: Record<Action, Role[]> = {
-  add_papers: ['specialist', 'manager', 'legal', 'finance'], new_claim: ['specialist'], try_again: ['specialist', 'manager', 'legal', 'finance'],
+  edit_papers: ['specialist'], change_fault: ['specialist'], add_papers: ['specialist', 'manager', 'legal', 'finance'], new_claim: ['specialist'], try_again: ['specialist', 'manager', 'legal', 'finance'],
   choose_offer: ['specialist'], add_injury: ['specialist', 'legal'], decide_injury: ['legal'],
 };
 /** Role D's rule, packages/rules/settings.py. A settlement depends on the limit of the person instead. */

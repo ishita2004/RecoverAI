@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, Approval, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
@@ -67,6 +67,14 @@ export const api = {
     form.set('type', type);
     return (await (await send(`/cases/${id(c)}/documents`, { method: 'POST', body: form })).json()) as CaseDocument;
   },
+  /** `file` only for 'replace'. */
+  editDocument: async (c: string, d: string, body: { action: 'type' | 'replace' | 'remove'; type?: string; reason: string; file?: File }) => {
+    const form = new FormData();
+    Object.entries(body).forEach(([k, v]) => { if (v) form.set(k, v); });
+    return (await (await send(`/cases/${id(c)}/documents/${id(d)}/edit`, { method: 'POST', body: form })).json()) as { document_id: string | null };
+  },
+  changeFault: (c: string, pct: number, reason: string) => post<{ pct: number; worth_it: boolean }>(`/cases/${id(c)}/fault-share`, { pct, reason }),
+  readAgain: (c: string) => post<{ starts_in_seconds: number }>(`/cases/${id(c)}/read-again`, {}),
   documentContent: async (d: string) => (await send(`/documents/${id(d)}/content`)).blob(),
   metrics: () => get<Partial<PortfolioMetrics>>('/metrics/portfolio'),
   // Proposed endpoints: null when this API does not have them.
@@ -100,5 +108,7 @@ export const api = {
   signIn: async (email: string, password: string) => (await post<{ token: string }>('/login', { email, password })).token,
   signOut: () => send('/logout', { method: 'POST' }),
   admin: () => optional(get<AdminOverview>('/admin/overview')),
+  assistant: (c?: string) => optional(get<AssistantHello>(`/assistant${c ? `?case_id=${id(c)}` : ''}`)),
+  askAssistant: (question: string, case_id?: string, before?: string) => post<AssistantAnswer>('/assistant/ask', { question, case_id, before }),
   report: async (c: string) => (await send(`/cases/${id(c)}/report`)).blob(),
 };

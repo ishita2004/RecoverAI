@@ -64,6 +64,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 from temporalio.common import WorkflowIDConflictPolicy  # noqa: E402
+from temporalio.service import RPCError, RPCStatusCode  # noqa: E402
 from temporalio.testing import WorkflowEnvironment  # noqa: E402
 from temporalio import activity as temporal_activity  # noqa: E402
 from temporalio.worker import ActivityInboundInterceptor, Interceptor, Worker  # noqa: E402
@@ -78,6 +79,7 @@ from documents.reader import OcrNotAvailable, UnsupportedDocumentType, checksum 
 from packages.rules import expected_net, may_approve, percent_of, recoverable  # noqa: E402
 from packages.rules import settings as rule_settings  # noqa: E402
 import agent_model  # noqa: E402
+import assistant  # noqa: E402
 import cautions  # noqa: E402
 import cheat  # noqa: E402
 import before_send  # noqa: E402
@@ -90,6 +92,7 @@ import letters  # noqa: E402
 import login  # noqa: E402
 import next_step  # noqa: E402
 import notices  # noqa: E402
+import paper_edits  # noqa: E402
 import remote  # noqa: E402
 import replay  # noqa: E402
 import reporting  # noqa: E402
@@ -232,7 +235,10 @@ def _offer(case_id: str, *statuses: str) -> dict[str, Any] | None:
 
 
 def _cautions(case_id: str) -> list[dict[str, Any]]:
-    return cautions.find(STORE.case_file(case_id), X.details.get(case_id, {}), list(STORE._cases.values()))
+    case_file = STORE.case_file(case_id)
+    found = cautions.find(case_file, X.details.get(case_id, {}), list(STORE._cases.values()))
+    old = [] if paper_edits.lock(case_file) else paper_edits.outdated(X.edits.get(case_id, []), X.runs.get(case_id, []))
+    return [paper_edits.caution(old), *found] if old else found
 
 
 # ------------------------------------------------------------------ records the worker's store does not keep
@@ -252,6 +258,9 @@ class Extra:
         self.opened: dict[str, dict[str, Any]] = {}       # case_id -> the old closed claim it came from (finder.py)
         self.warnings: dict[str, dict[str, Any]] = {}     # proposal_id -> what they may say against our letter (before_send.py)
         self.read: dict[str, list[str]] = {}              # user_id -> the notices this person has read (notices.py)
+        self.removed: dict[str, list[dict[str, Any]]] = {}  # case_id -> papers that were taken off the case, still readable
+        self.edits: dict[str, list[dict[str, Any]]] = {}  # case_id -> changes to its papers (paper_edits.py)
+        self.earlier: dict[str, dict[str, list[Any]]] = {}  # case_id -> suggestions and runs from before the agents started again
         self.seals: list[str] = []                        # one for each record of the history (history.py)
         self.ready = False                                # True once the times of the sample cases are final
         self.done: dict[str, list[Any]] = {}              # workflow -> its last finished step and the answer
@@ -319,7 +328,7 @@ def _save_full_proposal(case_id: str, agent: str, decision_type: str | None, out
     if agent == "detection" and proposal.get("third_party_name") and not any(p["role"] == "third_party" for p in case_file["parties"]):
         # OPEN (Q-O1): an imported claim has no party details, so the name the Find agent found is used.
         case_file["parties"].append({"id": STORE._next("PT"), "case_id": case_id, "role": "third_party",
-                                     "name": proposal["third_party_name"], "insurer": cautions.their_insurer(case_file), "contact": None})
+                                     "name": proposal["third_party_name"], "insurer": (said := X.details.get(case_id, {})).get("insurer") or cautions.their_insurer(case_file), "contact": said.get("contact")})
     return pid
 
 
@@ -351,6 +360,14 @@ async def _start_workflow(case_id: str) -> None:
                                     id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING)  # it may already run after a sudden stop
     X.started.add(case_id)
     _save()
+
+
+def _wait_for_papers(case_id: str) -> None:
+    """The agents start a moment after the last change to the papers. Without any paper they do not start."""
+    if waiting := X.starting.pop(case_id, None):
+        waiting.cancel()
+    if STORE._cases[case_id]["documents"]:
+        X.starting[case_id] = asyncio.create_task(_start_after_wait(case_id))
 
 
 async def _start_after_wait(case_id: str) -> None:
@@ -571,9 +588,10 @@ async def _bad_request(_: Request, e: RequestValidationError) -> JSONResponse:
 
 
 # What each role may do in the whole app. The website shows the same in src/roles.ts. Who approves which decision is role D's rule.
-ADMIN_ONLY_SEES = {"me", "logout", "admin", "history"}      # no claims
-COMPLIANCE_POSTS = {"logout", "cheat"}                      # reads everything and changes nothing. The tricks run on a copy.
+ADMIN_ONLY_SEES = {"me", "logout", "admin", "history", "assistant"}  # no claims. The assistant looks at the role itself.
+COMPLIANCE_POSTS = {"logout", "cheat", "assistant"}         # reads everything and changes nothing. The tricks run on a copy.
 WHO_MAY = {"/claims/import": {"specialist"}, "/cases/{case_id}/details": {"specialist"}, "/finder": {"specialist", "manager"},
+           "/cases/{case_id}/documents/{document_id}/edit": {"specialist"}, "/cases/{case_id}/read-again": {"specialist"}, "/cases/{case_id}/fault-share": {"specialist"},
            "/finder/claims": {"specialist", "manager"}, "/finder/{claim_id}/open": {"specialist", "manager"}}
 
 
@@ -713,14 +731,14 @@ async def list_events(case_id: str, _: User = Depends(signed_in)):
     return _page([_with_time(e) for e in reversed(STORE.events) if e["case_id"] == case_id])
 
 
+def _proposal_row(p: dict[str, Any]) -> dict[str, Any]:
+    # Q-O6 is open: `output` is the full AgentOutput, with the approved proposal inside it.
+    return {k: p[k] for k in ("id", "case_id", "agent", "decision_type", "versions", "status")} | {"output": {**X.outputs[p["id"]], "proposal": p["output"]}, "created_at": _z(p["created_at"])}
+
+
 @app.get("/cases/{case_id}/proposals")
 async def list_proposals(case_id: str, _: User = Depends(signed_in)):
-    rows = []
-    for p in _case_file(case_id)["proposals"]:
-        # Q-O6 is open: `output` is the full AgentOutput, with the approved proposal inside it.
-        rows.append({k: p[k] for k in ("id", "case_id", "agent", "decision_type", "versions", "status")}
-                    | {"output": {**X.outputs[p["id"]], "proposal": p["output"]}, "created_at": _z(p["created_at"])})
-    return _page(rows)
+    return _page([_proposal_row(p) for p in _case_file(case_id)["proposals"]])
 
 
 # The rest of this part is PROPOSED by role A, not in contract 1.0. The fields are in src/api/types.ts.
@@ -767,7 +785,8 @@ async def activity(case_id: str, _: User = Depends(signed_in)):
     _case_file(case_id)
     running = X.running.get(case_id)
     return {"running": {**running, "started_at": _z(running["started_at"])} if running else None,
-            "runs": [{**{k: v for k, v in r.items() if k != "about"}, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])]}
+            "runs": [{**{k: v for k, v in r.items() if k != "about"}, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])],
+            "earlier": [_proposal_row(STORE.proposal(p)) for p in X.earlier.get(case_id, {}).get("proposals", [])]}
 
 
 def _reply_words(case_id: str) -> str | None:
@@ -881,6 +900,8 @@ class ClaimDetails(Strict):
     """PROPOSED by role A (Q-O1): what the contract's import cannot carry."""
     third_party_name: str = Field("", max_length=120)
     third_party_insurer: str = Field("", max_length=120)
+    third_party_policy_no: str = Field("", max_length=60)
+    third_party_contact: str = Field("", max_length=120)
     same_company: bool = False
     injury: Literal["yes", "no", "not_known"] = "not_known"
 
@@ -890,10 +911,11 @@ async def add_details(case_id: str, body: ClaimDetails, user: User = Depends(sig
     _case_file(case_id)
     if case_id in X.started or case_id in X.starting or case_id in X.details:
         raise ApiError(409, "conflict", "These details can only be added once, before the agents start.")
-    X.details[case_id] = {"same_company": body.same_company, "injury": body.injury}
+    insurer, contact = body.third_party_insurer.strip() or None, body.third_party_contact.strip() or None
+    X.details[case_id] = {"same_company": body.same_company, "injury": body.injury, "insurer": insurer, "contact": contact, "policy_no": body.third_party_policy_no.strip() or None}
     if name := body.third_party_name.strip():
         STORE._cases[case_id]["parties"].append({"id": STORE._next("PT"), "case_id": case_id, "role": "third_party", "name": name,
-                                                 "insurer": body.third_party_insurer.strip() or None, "contact": None})
+                                                 "insurer": insurer, "contact": contact})
     STORE.add_event(case_id, user.id, "details_added", {"other_side": name, "same_company": "yes" if body.same_company else "no", "injury": body.injury})
     return {"case_id": case_id, **X.details[case_id]}
 
@@ -912,7 +934,8 @@ def _with_real_pages(data: bytes) -> bytes:
     return text.encode()
 
 
-def _add_document(case_id: str, data: bytes, content_type: str, doc_type: str, actor: str, reader: Any = None) -> dict[str, Any]:
+def _new_document(case_id: str, data: bytes, content_type: str, doc_type: str, reader: Any = None) -> dict[str, Any]:
+    """Reads a file and keeps it. It is not on the case yet."""
     doc_id = STORE._next("D")
     if content_type == "text/plain":
         data = _with_real_pages(data)
@@ -922,11 +945,15 @@ def _add_document(case_id: str, data: bytes, content_type: str, doc_type: str, a
         raise ApiError(400, "invalid_request", str(e)) from None
     except Exception:  # a broken or fake file
         raise ApiError(400, "invalid_request", "This file could not be read.") from None
-    row = {"id": doc_id, "case_id": case_id, "storage_key": f"local/{case_id}/{doc_id}", "type": doc_type, "checksum": checksum(data)}
     X.files[doc_id] = (data, content_type)
-    STORE.add_document(case_id, {**row, "pages": pages})
-    STORE.add_event(case_id, actor, "document_added", {"document_id": doc_id, "type": doc_type})
-    return row
+    return {"id": doc_id, "case_id": case_id, "storage_key": f"local/{case_id}/{doc_id}", "type": doc_type, "checksum": checksum(data), "pages": pages}
+
+
+def _add_document(case_id: str, data: bytes, content_type: str, doc_type: str, actor: str, reader: Any = None) -> dict[str, Any]:
+    row = _new_document(case_id, data, content_type, doc_type, reader)
+    STORE.add_document(case_id, row)
+    STORE.add_event(case_id, actor, "document_added", {"document_id": row["id"], "type": doc_type})
+    return {k: v for k, v in row.items() if k != "pages"}
 
 
 @app.post("/cases/{case_id}/documents", status_code=201)
@@ -942,9 +969,7 @@ async def add_document(case_id: str, file: UploadFile = File(), type: str = Form
     finally:
         X.reading[case_id] -= 1
     if case_id not in X.started:
-        if waiting := X.starting.pop(case_id, None):
-            waiting.cancel()
-        X.starting[case_id] = asyncio.create_task(_start_after_wait(case_id))
+        _wait_for_papers(case_id)
     elif STORE.case_file(case_id)["case"]["stage"] not in ("closed", "stopped"):
         # The contract has no "document added" signal. Any signal wakes a case that is on hold,
         # so this sends a decision for a proposal that does not exist. Change request for role D.
@@ -962,7 +987,146 @@ async def document_content(document_id: str, _: User = Depends(signed_in)):
         for d in cf["documents"]:
             if d["id"] == document_id:
                 return Response("\f".join(p["text"] for p in d["pages"]), media_type="text/plain", headers=headers)
+    for old in (r for rows in X.removed.values() for r in rows if r["document"]["id"] == document_id):
+        return Response("\f".join(p["text"] for p in old["document"]["pages"]), media_type="text/plain", headers=headers)
     raise ApiError(404, "not_found", "This document does not exist.")
+
+
+# ------------------------------------------------------------------ a wrong paper (PROPOSED by role A, see paper_edits.py)
+
+def _agents_rest(case_id: str) -> bool:
+    """True if no agent works and none is about to start, so the papers can change now."""
+    if case_id in X.running or case_id in X.again:
+        return False
+    if case_id not in X.started:
+        return case_id in X.starting
+    case_file = STORE.case_file(case_id)
+    p = next(iter(reversed(case_file["proposals"])), None)
+    return case_file["case"]["stage"] == "stopped" or bool(p) and (p["status"] == "pending" or X.outputs[p["id"]]["status"] == "blocked" or p["status"] == "rejected")
+
+
+def _paper_to_edit(case_id: str, document_id: str, reason: str) -> dict[str, Any]:
+    """The paper, if it can be changed now. Asked again after every wait, because the case may have moved on."""
+    case_file = _case_file(case_id)
+    paper = next((d for d in case_file["documents"] if d["id"] == document_id), None)
+    if not paper:
+        raise ApiError(404, "not_found", "This paper is not on the case any more.")
+    if why := paper_edits.lock(case_file):
+        raise ApiError(409, "conflict", why)
+    if not _agents_rest(case_id):
+        raise ApiError(409, "conflict", paper_edits.BUSY)
+    if not reason.strip() and paper_edits.read_by(document_id, X.runs.get(case_id, [])):
+        raise ApiError(400, "invalid_request", "The agents have already read this paper, so write why you change it.")
+    return paper
+
+
+@app.post("/cases/{case_id}/documents/{document_id}/edit")
+async def edit_document(case_id: str, document_id: str, action: Literal["type", "replace", "remove"] = Form(), type: str = Form("", max_length=60),
+                        reason: str = Form("", max_length=500), file: UploadFile | None = File(None), user: User = Depends(signed_in)):
+    """Another type, another file, or off the case. The old file is kept, and the history says who changed it and why."""
+    old, new = _paper_to_edit(case_id, document_id, reason), None
+    kind = type.strip().lower().replace(" ", "_") or old["type"]
+    if action == "type" and kind == old["type"]:
+        raise ApiError(400, "invalid_request", "Choose another type first.")
+    if action == "replace":
+        if file is None:
+            raise ApiError(400, "invalid_request", "Choose the right file first.")
+        data = await file.read(MAX_FILE_BYTES + 1)
+        if len(data) > MAX_FILE_BYTES:
+            raise ApiError(400, "invalid_request", "The file is larger than 10 MB.")
+        if checksum(data) == old["checksum"]:
+            raise ApiError(400, "invalid_request", "This is the same file again.")
+        X.reading[case_id] = X.reading.get(case_id, 0) + 1
+        try:
+            new = await asyncio.to_thread(_new_document, case_id, data, (file.content_type or "").split(";")[0].lower(), kind, remote.read_pages)
+        finally:
+            X.reading[case_id] -= 1
+        try:
+            _paper_to_edit(case_id, document_id, reason)
+        except ApiError:
+            X.files.pop(new["id"], None)
+            raise
+    # No `await` from here on, so nothing else can change the case in between.
+    now, case = datetime.now(UTC).isoformat(), STORE._cases[case_id]
+    at = next(i for i, d in enumerate(case["documents"]) if d["id"] == document_id)
+    if action == "type":
+        case["documents"][at]["type"] = kind
+    else:
+        case["documents"][at:at + 1] = [new] if new else []
+        case["facts"] = [f for f in case["facts"] if f["document_id"] != document_id]  # a letter may not use them any more
+        X.removed.setdefault(case_id, []).append({"document": old, "by": user.id, "at": now, "reason": reason.strip(), "new_id": new and new["id"]})
+    change = {"document_id": document_id, "action": action, "type": old["type"], "new_type": kind if action != "remove" else None, "new_id": new and new["id"], "reason": reason.strip()}
+    X.edits.setdefault(case_id, []).append({**change, "at": now, "by": user.id, "read_by": paper_edits.read_by(document_id, X.runs.get(case_id, []))})
+    for p in case["proposals"]:
+        X.warnings.pop(p["id"], None)  # what they may say against our letter came from the old papers
+    STORE.add_event(case_id, user.id, "document_changed", change)
+    if case_id not in X.started:
+        _wait_for_papers(case_id)
+    return {"case_id": case_id, "document_id": new["id"] if new else document_id if action == "type" else None}
+
+
+def _why_not_again(case_id: str) -> str | None:
+    """Why the agents cannot start again from the first step. None if they can."""
+    case_file = STORE.case_file(case_id)
+    if why := paper_edits.lock(case_file):
+        return why
+    if _prepared_only(case_id) or not MODEL_CONNECTED:
+        return "The answers of this sample case were written in advance, so the agents cannot read a new paper here. Try it with a new claim." if _sample(case_id) or case_id == SAMPLE_CASE_ID \
+            else "No AI model is connected, so the agents cannot read the papers now."
+    if not case_file["documents"]:
+        return "There is no paper left on this case. Add the right one first."
+    return None
+
+
+async def _model_works() -> None:
+    """One very small question. Without it, a wrong key would throw away the answers that are there and bring no new ones."""
+    try:
+        await ConnectedModel().complete_json("paper-check", "Answer with JSON only.", 'Answer with {"ok": true}.')
+    except ModelError as e:
+        raise ApiError(503, "no_model", f"The AI model does not answer, so nothing was changed. {e}") from None
+
+
+@app.post("/cases/{case_id}/read-again", status_code=202)
+async def read_again(case_id: str, user: User = Depends(signed_in)):
+    """After a wrong paper was corrected: all agents start again from the first step, also if the wrong paper stopped the case."""
+    def ready() -> None:
+        _case_file(case_id)
+        if why := _why_not_again(case_id):
+            raise ApiError(409, "conflict", why)
+        if case_id not in X.started or not paper_edits.outdated(X.edits.get(case_id, []), X.runs.get(case_id, [])):
+            raise ApiError(409, "conflict", "The agents have already read the papers as they are now.")
+        if not _agents_rest(case_id):
+            raise ApiError(409, "conflict", paper_edits.BUSY)
+
+    ready()
+    await _model_works()
+    ready()
+    # No `await` until the case is saved. The old answers stay in the history, but no longer count.
+    case, before = STORE._cases[case_id], X.earlier.setdefault(case_id, {"proposals": [], "runs": []})
+    for p in case["proposals"]:
+        if p["status"] == "pending":
+            STORE._proposals[p["id"]]["status"] = "not_required"
+        before["proposals"].append(p["id"])
+    before["runs"] += X.runs.pop(case_id, [])
+    found = {p["output"].get("third_party_name") for p in case["proposals"] if p["agent"] == "detection"}
+    typed = any(e["case_id"] == case_id and e["action"] == "details_added" and e["details"].get("other_side") for e in STORE.events)
+    if not typed and not _sample(case_id) and case_id != SAMPLE_CASE_ID:  # the Find agent read this name in the old papers
+        case["parties"] = [p for p in case["parties"] if p["role"] != "third_party" or p["name"] not in found]
+    approved = {(e["document_id"], e["page"], e["fact"]) for p in case["proposals"] for e in p["evidence"]}
+    case["facts"] = [f for f in case["facts"] if (f["document_id"], f["page"], f["value"]) not in approved]
+    case["proposals"] = []
+    _update_case(case_id, stage="detect", stop_reason=None, third_party_fault_pct=None, recoverable_minor=None, expected_net_minor=None)
+    X.closed.pop(case_id, None)
+    X.started.discard(case_id)
+    STORE.add_event(case_id, user.id, "agents_started_over", {})
+    _wait_for_papers(case_id)
+    _save()
+    try:
+        await X.temporal.get_workflow_handle(f"case-{case_id}").terminate("The papers were corrected, so the agents start again.")
+    except RPCError as e:
+        if e.status != RPCStatusCode.NOT_FOUND:  # not found: a stopped case has no workflow any more
+            raise
+    return {"case_id": case_id, "starts_in_seconds": START_WAIT_SECONDS}
 
 
 EDITABLE = {"liability": "third_party_fault_pct", "negotiation": "letter_text"}
@@ -979,8 +1143,8 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     conflicts = X.outputs[proposal_id]["conflicts"]
     if not may_approve(user.role, user.authority_limit_minor, p["decision_type"], payload.get("amount_minor", 0)):
         raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot decide this. Nothing was changed.")
-    if not body.reason.strip() and cautions.needs_reason({"decision_type": p["decision_type"], "conflicts": conflicts}, _cautions(p["case_id"])):
-        raise ApiError(400, "invalid_request", "Something on this case needs a closer look, so write a reason first.")
+    if not body.reason.strip() and cautions.needs_reason({"decision_type": p["decision_type"], "conflicts": conflicts}, _cautions(p["case_id"]), cautions.legal_settled(STORE.case_file(p["case_id"])["proposals"])):
+        raise ApiError(400, "invalid_request", "There is a serious warning on this case, so write a reason first.")
     if body.decision == "change":
         new, field = body.changed_output, EDITABLE.get(p["agent"])
         if new is None:
@@ -1029,7 +1193,10 @@ def _letter_facts(p: dict[str, Any]) -> dict[str, Any]:
 
 def _letter_items(p: dict[str, Any], text: str) -> list[dict[str, Any]]:
     """The check before an approval. It always runs here: an approval must not depend on another service."""
-    return letters.check(text, **_letter_facts(p))
+    facts = _letter_facts(p)
+    gone = [a for a in facts["attached"] if a not in {d["id"] for d in facts["documents"]}]
+    return [{"level": "must", "title": "It goes out with a paper that is not on this case any more", "help": "Reject the letter and press Try again. The new one uses the right papers.", "quote": a, "easy": False}
+            for a in gone] + letters.check(text, **facts)
 
 
 class LetterText(Strict):
@@ -1508,7 +1675,19 @@ async def case_papers(case_id: str, _: User = Depends(signed_in)):
     """Role C's checklist, looked at now, so a paper that was just added counts at once."""
     f = _case_file(case_id)
     checked = next((p["output"].get("checklist") for p in reversed(f["proposals"]) if p["agent"] == "liability"), None)
-    return {"case_id": case_id, "items": (rows := desk.papers(f, checked)), "here": sum(r["here"] for r in rows), "total": len(rows)}
+    # Every file, also letters of the other side and types that are not on the checklist.
+    mine = [e for e in STORE.events if e["case_id"] == case_id and e["action"] in ("document_added", "document_changed")]
+    added = {e["details"]["new_id" if e["action"] == "document_changed" else "document_id"]: e for e in mine}
+    runs, old = X.runs.get(case_id, []), paper_edits.outdated(X.edits.get(case_id, []), X.runs.get(case_id, []))
+    by = lambda actor: USERS[actor].name if actor in USERS else "The other side" if actor == "other_side" else None  # noqa: E731
+    files = [{"id": d["id"], "type": d["type"], "pages": len(d["pages"]), "added_at": (e := added.get(d["id"])) and _z(e["created_at"]), "added_by": e and by(e["actor"]), "read": bool(paper_edits.read_by(d["id"], runs))} for d in f["documents"]]
+    removed = [{"id": r["document"]["id"], "type": r["document"]["type"], "pages": len(r["document"]["pages"]), "at": _z(r["at"]), "by": by(r["by"]), "reason": r["reason"], "new_id": r["new_id"]} for r in X.removed.get(case_id, [])]
+    locked = paper_edits.lock(f)
+    said = X.details.get(case_id, {})
+    typed = any(said.get(k) for k in ("insurer", "contact", "policy_no")) or any(e["case_id"] == case_id and e["action"] == "details_added" and e["details"].get("other_side") for e in STORE.events)
+    return {"case_id": case_id, "items": (rows := desk.papers(f, checked)), "here": sum(r["here"] for r in rows), "total": len(rows), "files": files,
+            "other_side": desk.other_side(f, said, typed),
+            "locked": locked, "removed": removed, "read_again": {"text": paper_edits.caution(old)["text"], "why_not": _why_not_again(case_id)} if old and not locked else None}
 
 
 # ------------------------------------------------------------------ missed money, replay, cheating (PROPOSED by role A)
@@ -1548,6 +1727,81 @@ async def case_replay(case_id: str, _: User = Depends(signed_in)):
     return {"case_id": case_id, "replay": replay.build(_case_file(case_id))}
 
 
+# ------------------------------------------------------------------ the fault share is not fair (PROPOSED by role A)
+
+def _fault_change(case_id: str) -> tuple[str | None, str | None]:
+    """How the share of the other side can be changed now: with the decision that waits, or at once. Otherwise why not."""
+    f = STORE.case_file(case_id)
+    p, share = next(iter(reversed(f["proposals"])), None), f["case"]["third_party_fault_pct"]
+    if p and p["status"] == "pending" and p["decision_type"] == "fault_split":
+        return "decision", None
+    if share is None:
+        return None, "The Prove agent has not suggested a share yet."
+    if paper_edits.lock(f):
+        return None, f"Our letter was approved with {share}%, so the share stays as it is."
+    if p and p["status"] == "pending" and p["decision_type"] == "write_off":
+        return None, "Decide first if we stop here. After that the share can be changed."
+    if f["case"]["stage"] != "demand" or not _agents_rest(case_id):
+        return None, paper_edits.BUSY
+    return "now", None
+
+
+def _fault_story(case_id: str) -> dict[str, Any]:
+    """What the AI suggested, and who settled the share."""
+    p = next((p for p in reversed(STORE.case_file(case_id)["proposals"]) if p["agent"] == "liability" and "third_party_fault_pct" in p["output"]), None)
+    settled = [e for e in STORE.events if e["case_id"] == case_id and p and (e["action"] == "fault_share_changed" and e["created_at"] > p["created_at"]
+               or e["action"] == "decision_recorded" and e["details"]["proposal_id"] == p["id"] and e["details"]["decision"] != "reject")]
+    who = USERS.get(settled[-1]["actor"]) if settled else None
+    return {"suggested_pct": X.outputs[p["id"]]["proposal"]["third_party_fault_pct"] if p else None, "confirmed_by": who and who.name}
+
+
+class FaultShare(Strict):
+    pct: int = Field(ge=1, le=100, strict=True)
+    reason: str = Field(max_length=500)
+
+
+@app.post("/cases/{case_id}/fault-share")
+async def change_fault_share(case_id: str, body: FaultShare, user: User = Depends(signed_in)):
+    """Corrects a share that was approved before, until our letter is approved. A letter that waits asks for the old amount, so it is written again."""
+    _case_file(case_id)
+    how, why = _fault_change(case_id)
+    if how != "now":
+        raise ApiError(409, "conflict", why or "The suggestion of the Prove agent still waits. Change the share there, with your decision.")
+    case, now = STORE._cases[case_id], datetime.now(UTC)
+    old, reason = case["case"]["third_party_fault_pct"], body.reason.strip()
+    if body.pct == old:
+        raise ApiError(400, "invalid_request", f"The share is already {old}%.")
+    if not reason:
+        raise ApiError(400, "invalid_request", "Write why the share is not right.")
+    prove = next(p for p in reversed(case["proposals"]) if p["agent"] == "liability")
+    for row in (STORE._proposals[prove["id"]], prove):  # what the AI suggested stays in X.outputs
+        row["status"], row["output"] = "changed", {**row["output"], "third_party_fault_pct": body.pct}
+    STORE.update_case(case_id, third_party_fault_pct=body.pct)
+    rules = rule_inputs.compute(STORE.case_file(case_id))
+    _update_case(case_id, recoverable_minor=rules.get("recoverable_minor"), expected_net_minor=rules.get("expected_net_minor"))
+    STORE.add_event(case_id, user.id, "fault_share_changed", {"from": old, "to": body.pct, "reason": reason})
+    letter, signal = case["proposals"][-1], {"proposal_id": "none", "approval_id": "none", "decision": "none"}
+    X.warnings.pop(letter["id"], None)
+    if letter["status"] == "pending":
+        said = f"The fault share was changed from {old}% to {body.pct}%, so the letter needs the new amount."
+        payload = copy.deepcopy(letter["output"])
+        STORE.record_decision(letter["id"], "reject")
+        approval = Approval(STORE._next("A"), letter["id"], user.id, "reject", said, payload_hash(payload), now + timedelta(days=APPROVAL_DAYS))
+        X.records.approvals[approval.id] = approval
+        X.records.proposals[letter["id"]] = Proposal(letter["id"], case_id, "negotiation", letter["decision_type"], payload, "rejected")
+        STORE.add_event(case_id, user.id, "decision_recorded", {"proposal_id": letter["id"], "decision": "reject", "reason": said})
+        signal = {"proposal_id": letter["id"], "approval_id": approval.id, "decision": "reject"}
+    X.again[case_id] = {"at": time.monotonic(), "how": "agent", "why": []}
+    try:
+        await _signal(case_id, "decision_recorded", signal)
+    except Exception:
+        X.again.pop(case_id, None)
+        raise
+    X.waking = asyncio.create_task(_wake_again(case_id, X.again.get(case_id, {})))
+    net = rules.get("expected_net_minor")
+    return {"case_id": case_id, "pct": body.pct, "worth_it": net is None or net > write_off_threshold_minor()}
+
+
 @app.get("/cases/{case_id}/what-if")
 async def what_if(case_id: str, chance_pct: int | None = None, _: User = Depends(signed_in)):
     """The money for every possible fault share, from the team's rules. It changes nothing. Null when the case is over or settled."""
@@ -1563,7 +1817,8 @@ async def what_if(case_id: str, chance_pct: int | None = None, _: User = Depends
         rows.append({"fault_pct": pct, "recoverable_minor": amount, "expected_net_minor": net, "go_on": net > stop_at})
     suggested = next((p["output"]["third_party_fault_pct"] for p in reversed(f["proposals"]) if p["agent"] == "liability" and "third_party_fault_pct" in p["output"]), None)
     now = case["third_party_fault_pct"] if case["third_party_fault_pct"] is not None else suggested
-    return {"case_id": case_id, "what_if": {"now_pct": now, "confirmed": case["third_party_fault_pct"] is not None, "chance_pct": chance, "real_chance_pct": case["probability_pct"],
+    how, why_not = _fault_change(case_id)
+    return {"case_id": case_id, "what_if": {**_fault_story(case_id), "change": how, "why_not": why_not, "proposal_id": f["proposals"][-1]["id"] if how == "decision" else None, "now_pct": now, "confirmed": case["third_party_fault_pct"] is not None, "chance_pct": chance, "real_chance_pct": case["probability_pct"],
                                             "remaining_cost_minor": case["remaining_cost_minor"], "worth_from_pct": next((r["fault_pct"] for r in rows if r["go_on"]), None), "rows": rows}}
 
 
@@ -1666,6 +1921,56 @@ async def admin_overview(user: User = Depends(signed_in)):
                       "It does not answer. Sample claims still work, new claims do not." if MODEL_CONNECTED else "None is set. Sample claims still work, new claims do not."},
                      {"name": "Letters", "ok": True, "note": f"{len(X.systems.mailbox.received)} sent to the demo inbox."},
                      {"name": "Documents", "ok": True, "note": f"{documents} saved on this computer. They are still here after a restart." if X.disk else f"{documents} kept in memory. They are lost when the API stops."}, *await remote.status()]}
+
+
+# ------------------------------------------------------------------ Ask RecoverAI (PROPOSED by role A)
+
+class Question(Strict):
+    question: str = Field(min_length=2, max_length=400)
+    case_id: str | None = Field(default=None, max_length=40)  # the case that is open on the screen
+    before: str | None = Field(default=None, max_length=400)  # the question before this one
+
+
+async def _for_assistant(case_id: str, user: User) -> dict[str, Any]:
+    """One case for the assistant, from the same functions the pages use."""
+    f = _case_file(case_id)
+    limit = rule_inputs.compute(f)["limitation_date"]
+    proposals = {p["id"]: p for p in f["proposals"]}
+    fault = next((p["output"].get("third_party_fault_pct") for p in reversed(f["proposals"]) if p["agent"] == "liability"), None)
+    checked = next((p["output"].get("checklist") for p in reversed(f["proposals"]) if p["agent"] == "liability"), None)
+    return {"file": f, "name": next((p["name"] for p in f["parties"] if p["role"] == "third_party"), None), "step": _next_step(case_id, f, user), "fault_idea": fault,
+            "limit": limit, "days_left": (date.fromisoformat(limit) - date.today()).days if limit else None, "papers": desk.papers(f, checked), "cautions": _cautions(case_id),
+            "insights": await _insights(case_id, user), "warning": next((X.warnings[p] for p in reversed(proposals) if p in X.warnings), None),
+            "money": {x["key"]: x["amount_minor"] for x in (await valuation(case_id, user))["lines"]}, "offer": (await extras(case_id, user))["offer"], "talk": (await case_letters(case_id, user))["talk"],
+            "decisions": [{"by": e["actor"], "at": e["created_at"], "decision": e["details"]["decision"], "reason": e["details"].get("reason") or "", "what": DECISION_TITLES.get(proposals[e["details"]["proposal_id"]]["decision_type"], "Decision")}
+                          for e in reversed(STORE.events) if e["case_id"] == case_id and e["action"] == "decision_recorded" and e["details"]["proposal_id"] in proposals]}
+
+
+async def _world(user: User) -> dict[str, Any]:
+    """Only what this role can open anyway. Nothing about claims is even read for the admin."""
+    world: dict[str, Any] = {"users": list(USERS.values()), "cases": [], "totals": None, "day": None, "system": None, "seal": None}
+    if user.role != "admin":
+        world["cases"] = [await _for_assistant(c, user) for c in list(STORE._cases)]
+        world["totals"] = await metrics(user)
+    if user.role in ("specialist", "manager", "legal", "finance"):
+        world["day"] = await my_day(user)
+    if user.role in ("admin", "compliance"):
+        seen = await admin_overview(user)
+        world["system"], world["seal"] = {k: seen[k] for k in ("users", "services", "settings")}, await check_history(user)
+    return world
+
+
+@app.get("/assistant")
+async def assistant_hello(case_id: str | None = None, user: User = Depends(signed_in)):
+    """What the assistant says about itself, and the questions for this role."""
+    return assistant.hello(user, case_id if user.role != "admin" and case_id in STORE._cases else None)
+
+
+@app.post("/assistant/ask")
+async def ask_assistant(body: Question, user: User = Depends(signed_in)):
+    """Answers from the papers and records this person may see. It changes nothing."""
+    model = ConnectedModel() if MODEL_CONNECTED and X.model_answers else None
+    return await assistant.answer(user, body.question.strip(), (body.before or "").strip() or None, body.case_id, await _world(user), model)
 
 
 @app.get("/health")

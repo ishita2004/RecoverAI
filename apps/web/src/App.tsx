@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, ApiError, getToken, mockLogin, setToken, usingMock } from './api/client';
 import type { Role, User } from './api/types';
+import { AskPanel } from './components/AskPanel';
 import { Bell } from './components/Bell';
 import { Guide, useGuide } from './components/Guide';
 import { Icon } from './components/icons';
@@ -14,6 +15,7 @@ import { Landing } from './pages/Landing';
 import { Login } from './pages/Login';
 import { MyDay } from './pages/MyDay';
 import { NewClaim } from './pages/NewClaim';
+import { PaperTab } from './pages/PaperTab';
 import { Queue } from './pages/Queue';
 import { Results } from './pages/Results';
 import { Me, mayOpen, startPage, WORK } from './roles';
@@ -26,7 +28,7 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(getToken() !== null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [page = '', id, tab] = useRoute();
+  const [page = '', id, tab, ...rest] = useRoute();
   const guide = useGuide();
   const [samples, setSamples] = useState(false); // The tour walks through the sample cases, so without them there is no tour.
   const [fresh, setFresh] = useState(0); // Counts menu clicks, so "New claim" always opens an empty form.
@@ -49,7 +51,9 @@ export function App() {
   if (checking) return <main><p className="muted" role="status">Loading</p></main>;
   if (!user && !problem && (page === '' || page === 'home')) return <><header className="top guest"><div className="top-in"><a className="brand" href="#/home">RecoverAI</a><button className="btn main" onClick={() => go('sign-in')}>Sign in</button></div></header>
     <Landing start={{ text: 'Sign in', path: 'sign-in' }} /></>;
-  if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(startOf(u.role), () => { setProblem(null); setUser(u); })} /></>;
+  if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(page === 'paper' ? window.location.hash.slice(2) : startOf(u.role), () => { setProblem(null); setUser(u); })} /></>;
+
+  if (page === 'paper' && id && tab) return <Me value={user}><PaperTab caseId={id} paper={tab} page={Number(rest[0]) || 1} quote={rest[1] ?? ''} /></Me>; // A paper in its own browser tab.
 
   // The menu only suggests pages for the role. The API is what allows or refuses access.
   const nav = WORK[user.role].pages;
@@ -70,6 +74,7 @@ export function App() {
       <div className="who">{bell && <Bell key={user.id} openCase={page === 'cases' ? id : undefined} quiet={guide.at !== null} />}<span className="face" aria-hidden="true">{initials(user.name)}</span><span className="who-name"><b>{user.name}</b>{words(user.role)}</span><button className="link" onClick={() => { void api.signOut().catch(() => {}); setToken(null); go('sign-in', () => setUser(null)); }}>Sign out</button></div></div></header>
     {page === 'home' ? <Landing start={{ text: `Open ${nav.find(([p]) => p === start)![1].toLowerCase()}`, path: start }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={mayOpen(user.role, 'missed-money') ? () => go('missed-money') : undefined} /> : <main>{!open && KNOWN.has(page) ? <section className="panel"><h1>This page is not for your role</h1><p>{words(user.role)}: {WORK[user.role].does.replace(/^./, (x) => x.toLowerCase())}.</p><button className="btn main" onClick={() => go(start)}>Go to {nav.find(([p]) => p === start)![1].toLowerCase()}</button></section> : page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'my-day' ? <MyDay key={fresh} user={user} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
     {mockLogin && <div className="mock">{usingMock ? 'Mock API with invented data. Changes are lost when you refresh.' : 'Connected to the API on this computer. Invented data only.'}</div>}
+    {!usingMock && guide.at === null && page !== 'home' && <AskPanel key={user.id} user={user} openCase={page === 'cases' ? id : undefined} />}
     {demo && guide.at !== null && <Guide at={guide.at} show={guide.show} />}
   </div></Me>;
 }

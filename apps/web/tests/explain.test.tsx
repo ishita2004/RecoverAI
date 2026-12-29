@@ -13,12 +13,12 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 test('every decision that the workflow can ask for has its steps and says what each button does', () => {
   for (const type of (Object.keys(DECISIONS) as DecisionType[]).filter((t) => t !== 'legal_action')) {
-    expect(howTo(waits(type)).length, type).toBe(4);
+    expect(howTo(waits(type)).length, type).toBe(3);
     expect(afterwards(waits(type))?.every((t) => t.endsWith('.')), type).toBe(true);
   }
   expect(howTo(undefined)).toEqual([]);
   expect(howTo(waits('fault_split'), true)).toContain('Write a short reason. It is needed here.');
-  expect(howTo(waits('fault_split'), false)).toContain('Write a reason if you change or reject it.');
+  expect(howTo(waits('fault_split'), false)).toContain('Press Approve. A reason is only needed if you reject it or change the share.');
   expect(afterwards(waits('payment_mismatch', { agent: 'payment', proposal: { match: 'partial' } }))![0]).toContain('stays open for the rest');
   expect(afterwards(waits('payment_mismatch', { agent: 'payment', proposal: { match: 'unmatched' } }))![0]).toContain('finance');
 });

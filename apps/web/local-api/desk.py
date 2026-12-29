@@ -3,6 +3,7 @@
 Fixed checks, no AI. Role D's rule says who may decide, and role C's checklist says which papers a case needs.
 Only the words that explain a paper are written here."""
 
+import re
 from datetime import UTC, date, datetime
 from typing import Any
 
@@ -23,15 +24,39 @@ WHY = {  # item of the checklist: the type to save it as, why it matters, who us
 FOR_LEGAL = {"injury": "Decide what happens with the injury money. It stays apart from the vehicle damage."}
 
 
+THEIR_POLICY = "third_party_policy"  # The other side's insurance policy. Useful, but Role C's checklist does not ask for it.
+MOST_LINES = 6  # Lines of the papers that are shown about the other side.
+
+
 def papers(case_file: dict[str, Any], checked: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
     """Every item of the checklist, looked at now. `checked` is the list from when the Prove agent worked."""
     accepted, before, rows = dict(CHECKLIST), {c["item"]: c["available"] for c in checked or []}, []
     for c in build_checklist(CaseFile.model_validate(case_file)):
         kind, why, ask = WHY.get(c.item, (None, "", ""))
         rows.append({"item": c.item, "here": c.available, "type": kind, "why": why, "ask": ask,
-                     "documents": [{"id": d["id"], "type": d["type"]} for d in case_file["documents"] if d["type"] in accepted.get(c.item, ())],
+                     "documents": [{"id": d["id"], "type": d["type"]} for d in case_file["documents"] if d["type"] in accepted.get(c.item, (THEIR_POLICY,) if c.item == THIRD_PARTY_INSURER_ITEM else ())],
                      "added_later": c.available and before.get(c.item) is False})
     return rows
+
+
+def other_side(case_file: dict[str, Any], details: dict[str, Any], typed: bool) -> dict[str, Any] | None:
+    """What is known about the other side and their insurer, with the lines of the papers that name them."""
+    party = next((p for p in case_file["parties"] if p["role"] == "third_party"), {})
+    them = {"name": party.get("name"), **{k: party.get(k) or details.get(k) for k in ("insurer", "contact")}, "policy_no": details.get("policy_no")}
+    if not any(them.values()):
+        return None
+    lines: list[dict[str, Any]] = []
+    for name in filter(None, (them["insurer"], them["policy_no"], them["name"])):
+        # The name may run over the end of a line in a PDF, so any space or line break between its words is fine.
+        words = re.compile(r"[^\n.]*?\b" + r"\s+".join(map(re.escape, name.split())) + r"(?!\w)[^\n.]*\.?", re.IGNORECASE)
+        for d in case_file["documents"]:
+            for p in d["pages"]:
+                for hit in words.finditer(p["text"]):
+                    row = {"document_id": d["id"], "type": d["type"], "page": p["page"], "fact": hit.group().strip()}
+                    if row not in lines:
+                        lines.append(row)
+    return {**them, "same_company": details.get("same_company"),
+            "typed": typed, "lines": lines[:MOST_LINES]}
 
 
 def _news(events: list[dict[str, Any]], now: datetime) -> dict[str, dict[str, Any]]:

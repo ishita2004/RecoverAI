@@ -20,5 +20,24 @@
 .papers h3{margin:0 0 3px;font-size:17px;font-weight:600;display:flex;gap:10px;align-items:center;flex-wrap:wrap}.papers li p{margin:0}.papers .gone .tag{background:var(--white)}
 .paper-icon{width:44px;height:44px;border-radius:14px;background:var(--white);display:grid;place-items:center;color:var(--muted)}.here .paper-icon{color:var(--good)}.gone .paper-icon{color:var(--wait)}
 .paper-do{display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:flex-end}.paper-do .btn{position:relative;cursor:pointer}.paper-do .btn:focus-within{outline:3px solid var(--ink);outline-offset:2px}.paper-do .off{opacity:.5}.paper-ok{color:var(--good);font-weight:600}
+.papers .files-title{font-size:21px;margin:30px 0 0}.files-title .muted{font-weight:400;margin-left:4px}.papers h3 .id{font-size:14px;font-weight:450}
+
+/* Correcting a wrong paper */
+.edit-paper{grid-column:1/-1;background:var(--white);border-radius:14px;padding:18px;margin-top:10px;display:grid;gap:14px;min-width:0}.edit-paper fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.edit-paper legend{font-weight:600;margin-bottom:8px;padding:0}
+.edit-paper fieldset label{display:flex;gap:10px;align-items:flex-start;margin:0;padding:12px 14px;border:1px solid var(--line);border-radius:12px;font-weight:400;font-size:14px;line-height:1.4;cursor:pointer}.edit-paper fieldset .on{border-color:var(--ink);background:var(--bg)}.edit-paper fieldset input{width:18px;height:18px;margin:1px 0 0;flex:none;accent-color:var(--them)}.edit-paper fieldset b{display:block;font-size:15px}
+.edit-file{display:flex;gap:12px;align-items:center;flex-wrap:wrap;overflow-wrap:anywhere}.edit-file .btn{position:relative;cursor:pointer;margin:0}.edit-file .btn:focus-within{outline:3px solid var(--ink);outline-offset:2px}.edit-paper .error,.edit-paper .btns{margin:0}
+.read-again{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px 16px;align-items:center;background:var(--wait-soft);border-radius:18px;padding:18px 20px;margin-bottom:22px}.read-again>.icon{color:var(--wait)}.read-again h3,.read-again p{margin:0 0 4px}
+@media(max-width:820px){.edit-paper fieldset{grid-template-columns:minmax(0,1fr)}.read-again{grid-template-columns:auto minmax(0,1fr)}.read-again>.btn{grid-column:2;justify-self:start}}
+
+/* The fault share is not fair */
+.whatif>.muted.small{margin-top:16px}.add-note{margin:16px 0 0}.change-share{margin-top:18px;padding:18px;border-radius:14px;background:var(--wait-soft);display:grid;gap:10px;justify-items:start}.change-share p{margin:0}.change-share label{display:block;margin:0;font-size:15px;font-weight:600}.change-share .field{width:100%;background:var(--white)}.change-share .error{margin:0}
+
+/* One paper in its own browser tab */
+.paper-tab h1{margin:0 0 4px}.paper-tab>.panel{margin-top:18px}.paper-tab .page{min-height:60vh;font-size:15px}.paper-tab .file{height:calc(100vh - 150px);min-height:520px}
+.them-view dl{margin:0 0 28px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:14px 24px}.them-view dt{font-size:13px;color:var(--muted)}.them-view dd{margin:2px 0 0;font-size:18px;font-weight:600;overflow-wrap:anywhere}
+.them-view ul{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:6px}.them-view li{display:flex;justify-content:space-between;gap:6px 18px;flex-wrap:wrap;background:var(--bg);border-radius:12px;padding:12px 14px}.them-view q{flex:1 1 300px;min-width:0;overflow-wrap:anywhere}
+/* The policy file on the New claim page */
+.their-policy{grid-column:1/-1;margin-top:16px}.their-policy p{margin:0}.their-policy .btns{margin-top:8px;align-items:center;overflow-wrap:anywhere}.their-policy .btn{position:relative;cursor:pointer}.their-policy .btn:focus-within{outline:3px solid var(--ink);outline-offset:2px}
+
 @media(max-width:1000px){.day{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:820px){.day-list a{gap:10px}.papers li{grid-template-columns:44px minmax(0,1fr);padding:14px}.paper-do{grid-column:2;justify-content:flex-start}}

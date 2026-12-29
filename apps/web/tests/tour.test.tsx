@@ -57,3 +57,42 @@ test('guided demo: goes to each page, keeps its place and ends', () => {
   rerender();
   expect(result.current.at).toBeNull();
 });
+
+const share = (more: Partial<WhatIf>): WhatIf => ({ ...data(75), now_pct: 80, suggested_pct: 80, confirmed_by: 'Asha Menon', proposal_id: null, why_not: null, ...more });
+const move = async (pct: string) => fireEvent.change(await screen.findByLabelText(/Other side's fault/), { target: { value: pct } });
+
+test('a fault share that seems biased: tried out on the Money tab, then used in the decision', async () => {
+  vi.spyOn(api, 'whatIf').mockResolvedValue(share({ confirmed: false, confirmed_by: null, change: 'decision', proposal_id: 'P-9' }));
+  const use = vi.fn();
+  render(<WhatIfPanel caseId="C-1" version="1" onUse={use} />);
+  expect(await screen.findByText(/The AI suggests that the other side was 80% at fault. Nobody has confirmed it yet./)).toBeTruthy();
+  await move('60');
+  fireEvent.click(screen.getByRole('button', { name: 'Use 60% in my decision' }));
+  expect(use).toHaveBeenCalledWith('P-9', 60);
+});
+
+test('a confirmed fault share is changed only with a reason', async () => {
+  vi.spyOn(api, 'whatIf').mockResolvedValue(share({ change: 'now' }));
+  const save = vi.spyOn(api, 'changeFault').mockResolvedValue({ pct: 60, worth_it: false }), done = vi.fn();
+  render(<WhatIfPanel caseId="C-1" version="1" onChanged={done} />);
+  expect(await screen.findByText(/Asha Menon confirmed that the other side was 80% at fault/)).toBeTruthy();
+  await move('60');
+  const press = () => fireEvent.click(screen.getByRole('button', { name: 'Change it to 60%' }));
+  press();
+  expect(screen.getByRole('alert').textContent).toBe('Write why the share is not right.');
+  expect(save).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Why is 80% not right?'), { target: { value: 'The witness knows the driver' } });
+  press();
+  await vi.waitFor(() => expect(done).toHaveBeenCalledOnce());
+  expect(save).toHaveBeenCalledWith('C-1', 60, 'The witness knows the driver');
+  expect(done.mock.calls[0]![0]).toContain('costs more than it brings');
+});
+
+test('after our letter the fault share stays, and the page says why', async () => {
+  vi.spyOn(api, 'whatIf').mockResolvedValue(share({ change: null, now_pct: 60, why_not: 'Our letter was approved with 60%.' }));
+  render(<WhatIfPanel caseId="C-1" version="1" />);
+  expect(await screen.findByText('Our letter was approved with 60%.')).toBeTruthy();
+  expect(screen.getByText(/The AI suggested 80%. Asha Menon changed it to 60%./)).toBeTruthy();
+  await move('30');
+  expect(screen.queryByRole('button', { name: /Change it|Use/ })).toBeNull();
+});

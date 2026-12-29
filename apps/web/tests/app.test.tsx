@@ -37,21 +37,18 @@ test('specialist confirms the fault split, then approves the demand letter', asy
   expect(await screen.findByText('Sent')).toBeTruthy();
 });
 
-test('an edited letter is sent as a change and keeps every other field', async () => {
+test('an edited letter needs no reason, is sent as a change and keeps every other field', async () => {
   const decide = vi.spyOn(api, 'decide');
   await signIn('Asha Menon, specialist');
   await openCase('C-1038');
   const box = (await screen.findByLabelText('Letter')) as HTMLTextAreaElement;
   fireEvent.change(box, { target: { value: `${box.value} Thank you.` } });
   const button = screen.getByRole('button', { name: 'Approve edited letter' });
-  await userEvent.click(button);
-  expect(screen.getByRole('alert').textContent).toBe('Add a reason first.');
-  expect(decide).not.toHaveBeenCalled();
-  await userEvent.type(screen.getByLabelText('Reason'), 'More polite');
+  expect(screen.queryByLabelText('Reason')).toBeNull();
   await userEvent.click(button);
   await waitFor(() => expect(decide).toHaveBeenCalledOnce());
   const body = decide.mock.calls[0][1];
-  expect(body).toMatchObject({ decision: 'change', reason: 'More polite', changed_output: { kind: 'demand', amount_minor: 44000000, attachment_ids: ['D-3'] } });
+  expect(body).toMatchObject({ decision: 'change', reason: '', changed_output: { kind: 'demand', amount_minor: 44000000, attachment_ids: ['D-3'] } });
   expect((body.changed_output as { letter_text: string }).letter_text).toMatch(/Thank you\.$/);
 });
 
@@ -101,11 +98,15 @@ test('new claim: details about the other side are sent, and a failure does not h
   await signIn('Asha Menon, specialist');
   await userEvent.click(await screen.findByRole('button', { name: 'New claim' }));
   await userEvent.click(screen.getByRole('button', { name: 'Fill with sample data' }));
+  await userEvent.type(screen.getByLabelText('Their policy number'), 'RIV-1');
+  await userEvent.type(screen.getByLabelText('Their contact (email or phone)'), 'claims@example.com');
+  await userEvent.upload(screen.getByLabelText('Their insurance policy'), new File(['x'], 'scan.pdf', { type: 'application/pdf' }));
   await userEvent.click(screen.getByLabelText('They are insured with our company too'));
   await userEvent.click(screen.getByLabelText('Yes'));
   await userEvent.click(screen.getByRole('button', { name: 'Create case' }));
   await screen.findByText(/was created/);
-  expect(details.mock.calls[0][1]).toEqual({ third_party_name: '', third_party_insurer: '', same_company: true, injury: 'yes' });
+  expect(details.mock.calls[0][1]).toEqual({ third_party_name: '', third_party_insurer: '', third_party_policy_no: 'RIV-1', third_party_contact: 'claims@example.com', same_company: true, injury: 'yes' });
+  expect((screen.getByLabelText('What is scan.pdf?') as HTMLInputElement).value).toBe('third party policy'); // Waits in the list, so the agents do not start too early.
   expect(screen.getByText(/could not be saved/)).toBeTruthy();
 });
 
@@ -152,4 +153,22 @@ test('document text is never run as HTML', async () => {
   await openCase('C-1042');
   expect(await screen.findByText('<img src=x onerror=alert(1)>')).toBeTruthy();
   expect(document.querySelector('img')).toBeNull();
+});
+
+test('a reason is asked only to reject or to change the fault share', async () => {
+  const decide = vi.spyOn(api, 'decide');
+  await signIn('Asha Menon, specialist');
+  await openCase('C-1042');
+  const approve = await screen.findByRole('button', { name: 'Approve 70%' });
+  expect(screen.queryByLabelText('Reason')).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Reject' }));
+  expect(screen.getByRole('alert').textContent).toBe('Write why you reject it, then press Reject again.');
+  expect(screen.getByLabelText('Reason')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText(/Other side's share/), { target: { value: '60' } });
+  await userEvent.click(screen.getByRole('button', { name: 'Change to 60%' }));
+  expect(screen.getByRole('alert').textContent).toBe('Write why you changed the share.');
+  expect(decide).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText(/Other side's share/), { target: { value: '70' } });
+  await userEvent.click(approve);
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.any(String), { decision: 'approve', reason: '', changed_output: null }));
 });

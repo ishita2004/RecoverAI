@@ -9,7 +9,7 @@ from datetime import date
 from typing import Any
 
 from agents.runtime.money import format_inr
-from cautions import SAME_INSURER, needs_reason
+from cautions import SAME_INSURER, legal_settled, needs_reason
 
 POINTS = {"sources": 40, "agreement": 30, "papers": 20, "support": 10}
 LEFT_OUT = 10  # of the 30 points, when one paper only leaves out what another one says
@@ -45,12 +45,13 @@ def match(fact: str, page: str) -> str:
 
 _SILENT = re.compile(r"\b(?:(?:does|do|did) not|(?:does|do|did)n['\u2019]t) (?:mention|say|state|describe|address|comment)\w*(?: anything| it)?|\bsays? nothing|\b(?:is|are) silent", re.IGNORECASE)
 _SAYS = re.compile(r"\b(?:says?|said|states?|stated|describes?|described|gives?|gave|shows?|showed)\b", re.IGNORECASE)
+_ONLY_SAYS = re.compile(r"(\b(?:mention|address)\w*\b[^.\"]{0,80}?)\bit (?:only|just) (?:says?|states?|describes?)\b", re.IGNORECASE)  # the silent paper, one more time
 _AGAINST = re.compile(r"\b(?:contradict|disagree|inconsisten|opposite|differ|denie|deny)\w*", re.IGNORECASE)
 
 
 def only_left_out(conflict: str) -> bool:
     """True if one paper says something and another one just does not mention it. In doubt it counts as a real disagreement."""
-    rest = re.sub(r"['\"\u2018\u201c].+?['\"\u2019\u201d](?!\w)", " ", _SILENT.sub(" ", conflict))  # the quoted words are not a second voice
+    rest = re.sub(r"['\"\u2018\u201c].+?['\"\u2019\u201d](?!\w)", " ", _SILENT.sub(" ", _ONLY_SAYS.sub(r"\1", conflict)))  # the quoted words are not a second voice
     return bool(_SILENT.search(conflict)) and len(_SAYS.findall(rest)) == 1 and not _AGAINST.search(rest)
 
 
@@ -101,7 +102,7 @@ def build(case_file: dict[str, Any], proposals: list[dict[str, Any]], today: dat
     else:
         confidence = _score(sources, conflicts, unclear, papers, missing, {c["key"] for c in found or []})
     waiting = next((p for p in proposals if p["status"] == "pending"), None)
-    return {"case_id": case["id"], "cautions": found or [], "reason_needed": needs_reason(waiting and {"decision_type": waiting["decision_type"], "conflicts": waiting["output"]["conflicts"]}, found or []),
+    return {"case_id": case["id"], "cautions": found or [], "reason_needed": needs_reason(waiting and {"decision_type": waiting["decision_type"], "conflicts": waiting["output"]["conflicts"]}, found or [], legal_settled(proposals)),
             "confidence": confidence, "no_score_reason": reason, "agents": agents, "missing": missing,
             "notes": _notes(case, now, conflicts, missing, [d for i, d in documents.items() if i not in used] if scored and not blocked else [], today)}
 

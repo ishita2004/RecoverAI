@@ -2,7 +2,7 @@ import type { Caution, Evidence } from '../api/types';
 import { words } from '../format';
 import { Icon, type IconName } from './icons';
 
-const ICONS: Record<Caution['key'], IconName> = { same_insurer: 'same', not_covered: 'eligibility', injury: 'injury', no_proof: 'search', papers_differ: 'differ', copied_paper: 'copy' };
+const ICONS: Record<Caution['key'], IconName> = { same_insurer: 'same', not_covered: 'eligibility', injury: 'injury', no_proof: 'search', papers_differ: 'differ', copied_paper: 'copy', waiver: 'hand', paper_changed: 'again' };
 
 /** Special situations found by fixed checks in the API. They never decide: they tell a person what to settle first. */
 export function Cautions({ items, onSource }: { items: Caution[]; onSource: (e: Evidence) => void }) {

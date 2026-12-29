@@ -7,6 +7,7 @@ The AI is not asked here. Each check looks for plain signs in the documents and 
   no_proof       only statements, nothing independent such as a police report or a photo -> specialist
   papers_differ  a vehicle number or the accident date does not match between papers -> specialist
   copied_paper   the same file was added twice, or was already used in another case -> specialist
+  waiver         a paper may give up our right to recover (waiver, knock-for-knock, release) -> legal
 They can miss something or be wrong. They never decide: they only ask a person to look.
 The team still has to agree on these rules, and legal must confirm the wording."""
 
@@ -27,6 +28,9 @@ _DATE = r"(?:\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/.-]\d{1,2}[/.-]\d{4}|\d{1,2}(?:st|nd
 _PERIOD = re.compile(rf"\b(?:period|valid|cover(?:ed|age)?|insured|effective|in force|from)\b[^\d\n]{{0,40}}?({_DATE})[^\d]{{0,30}}?(?:\bto\b|\buntil\b|\btill\b|\bend\w*|\bexpir\w*|[-–])[^\d]{{0,20}}?({_DATE})", re.I)
 _OURS = re.compile(r"^\W*(?:our )?insurer\s*:\s*(.+)$", re.I | re.M)
 _THEIRS = re.compile(r"^\W*(?:third[ -]party|other (?:side|driver|party)(?:'s)?|vehicle (?:b|2)) insurer\s*:\s*(.+)$", re.I | re.M)
+_WAIVER = re.compile(r"\bwaiv(?:er|ers|e|es|ed|ing)\b|\bknock[ -]for[ -]knock\b|\b(?:will|shall|may|can)\s?not\s+(?:seek\s+to\s+)?(?:recover|subrogate|claim)\s+(?:\w+\s+){0,3}?(?:from|against)\b"
+                     r"|\breleas(?:e|es|ed)\b[^.\n]{0,60}\bfrom\s+(?:all|any)\b[^.\n]{0,30}\b(?:liabilit|claim)", re.I)
+_OUR_RIGHT = re.compile(r"\brecover|\bsubrogat|\brights?\b|\bclaims?\s+against\b", re.I)  # a waived deductible or fee is something else
 
 
 def is_policy(kind: str) -> bool:
@@ -139,6 +143,22 @@ def _copies(case_file: dict[str, Any], others: list[dict[str, Any]]) -> list[str
     return said
 
 
+def _waivers(case_file: dict[str, Any]) -> list[dict[str, Any]]:
+    """Lines that may give up our right to recover. "There is no waiver" and "must not waive" do not count."""
+    found = []
+    for s in _lines(case_file, _WAIVER, lambda kind: kind != "letter"):
+        text = next(p["text"] for d in case_file["documents"] if d["id"] == s["document_id"] for p in d["pages"] if p["page"] == s["page"])
+        lines = [x.strip() for x in text.splitlines()]
+        at, near = lines.index(s["fact"]), s["fact"]
+        if at and not lines[at - 1].endswith((".", ":")):  # a sentence can run over the end of a line
+            near = f"{lines[at - 1]} {near}"
+        if at + 1 < len(lines) and not s["fact"].endswith("."):
+            near = f"{near} {lines[at + 1]}"
+        if re.search(r"waiv", s["fact"], re.I) is None or _OUR_RIGHT.search(near):
+            found.append(s)
+    return found
+
+
 def find(case_file: dict[str, Any], details: dict[str, Any], others: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """`details` is what the person typed on the new claim. `others` are all case files, to find papers used twice."""
     if not case_file["documents"]:
@@ -155,6 +175,13 @@ def find(case_file: dict[str, Any], details: dict[str, Any], others: list[dict[s
     if inactive := _not_active(case_file):
         add("not_covered", "A policy was not active that day", " ".join(text for text, _ in inactive),
             "Check the dates with the insurer. If it is our policy, legal must say if we may recover. If it is theirs, ask the driver or the owner instead of the insurer.", "legal", [s for _, s in inactive])
+    if waivers := _waivers(case_file):
+        them = next((p["name"] for p in case_file["parties"] if p["role"] == "third_party"), None)
+        papers = {s["document_id"] for s in waivers}
+        named = them and any(them.lower() in " ".join(p["text"].split()).lower() for d in case_file["documents"] if d["id"] in papers for p in d["pages"])
+        add("waiver", "We may have given up the right to recover", f"{' and '.join(sorted(papers))} may say that we do not ask some people or companies for the money."
+            + (f" {them} is named in it." if named else f" {them} is not named in it." if them else ""),
+            "Read the line and check if it covers the other side. If it does, stop. If it is not clear, ask legal before you go on.", "legal", waivers)
     hurt = _lines(case_file, _INJURY, lambda kind: not is_policy(kind))
     if details.get("injury") == "yes" or hurt:
         add("injury", "Someone may have been hurt", "This app works out vehicle damage only. Money for an injury is not in the amounts below.",
@@ -178,8 +205,20 @@ def ask_legal(output: dict[str, Any], found: list[dict[str, Any]]) -> dict[str, 
     return {**output, "status": "needs_review", "proposal": {**output["proposal"], "result": "unclear"}, "conflicts": [*output["conflicts"], SAME_INSURER]}
 
 
-def needs_reason(proposal: dict[str, Any] | None, found: list[dict[str, Any]]) -> bool:
-    """When the evidence disagrees or a check found something, the person must write down why they decide as they do."""
-    if not proposal or proposal["decision_type"] not in ("fault_split", "eligibility_unclear"):
+SERIOUS = ("same_insurer", "not_covered", "waiver")  # going on may be wrong, so the history must say why
+
+
+def needs_reason(proposal: dict[str, Any] | None, found: list[dict[str, Any]], settled: bool = False) -> bool:
+    """A plain approval needs no reason, also when the small checks found something. Only these need one: a paper was changed after the agents
+    read it, legal decides if we may recover, or a serious warning is there that legal has not settled yet (`settled`)."""
+    if not proposal:
         return False
-    return bool(proposal["conflicts"] or found)
+    keys, kind = {c["key"] for c in found}, proposal["decision_type"]
+    if kind == "eligibility_unclear":
+        return True
+    return kind in ("fault_split", "demand_issue") and "paper_changed" in keys or kind == "fault_split" and not settled and not keys.isdisjoint(SERIOUS)
+
+
+def legal_settled(proposals: list[dict[str, Any]]) -> bool:
+    """A person has already said that we may recover."""
+    return any(p["agent"] == "eligibility" and p["status"] == "approved" for p in proposals)

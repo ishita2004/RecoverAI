@@ -24,7 +24,7 @@ const details = (e: CaseEvent) => Object.entries(e.details).filter(([, v]) => v 
   .map(([k, v]) => `${words(k.replace(/_minor$/, ''))}: ${k.endsWith('_minor') && typeof v === 'number' ? inr(v) : typeof v === 'object' ? JSON.stringify(v) : String(v)}`).join('. ');
 const money = (v: unknown) => (typeof v === 'number' ? inr(v) : undefined);
 
-function decisionText(p: Proposal | undefined, decision: Decision, c: CaseDetail, latest: boolean): string {
+function decisionText(p: Proposal | undefined, decision: Decision, c: CaseDetail, latest: boolean, then: number | null = null): string {
   const verb = { approve: 'Approved', change: 'Changed and approved', reject: 'Rejected' }[decision] ?? words(String(decision));
   if (!p?.decision_type) return `${verb} a suggestion`;
   const out = p.output, yes = decision !== 'reject';
@@ -32,7 +32,7 @@ function decisionText(p: Proposal | undefined, decision: Decision, c: CaseDetail
   switch (p.decision_type) {
     case 'fault_split': {
       if (!yes) return 'Rejected the fault split';
-      const pct = decision === 'change' ? (latest ? c.third_party_fault_pct : null) : out.agent === 'liability' ? out.proposal.third_party_fault_pct : null;
+      const pct = then !== null ? then : decision === 'change' ? (latest ? c.third_party_fault_pct : null) : out.agent === 'liability' ? out.proposal.third_party_fault_pct : null;
       return pct === null ? `${verb} the fault split` : `${decision === 'change' ? 'Changed the split: the' : 'Agreed that the'} other side was ${pct}% at fault`;
     }
     case 'demand_issue': return yes ? `${verb} the letter asking for ${amount}` : 'Rejected the letter';
@@ -51,7 +51,7 @@ const SENT: Record<string, [Kind, string, string]> = {
 };
 
 /** Turns one technical event into a plain line. Returns null only for step changes, which the chapters already show. */
-function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[]): Line | null {
+function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[], events: CaseEvent[]): Line | null {
   const d = e.details, agent = agentOf(e.actor), isPerson = /^U-/.test(e.actor);
   const p = proposals.find((x) => x.id === d.proposal_id);
   const line = (text: string, kind: Kind | null, more: Partial<Line> = {}): Line => ({
@@ -66,6 +66,12 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[]): Line | null
     case 'offer_received': return line(`Offered ${money(d.amount_minor)} to end the matter`, 'reply', { figure: money(d.amount_minor) });
     case 'offer_chosen': return line(`Asked for a settlement letter for ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
     case 'agent_asked_again': return line(`Asked the ${AGENTS[d.agent as Agent] ?? ''} agent to try again`, null);
+    case 'document_changed': {
+      const kind = words(String(d.type ?? 'paper')).toLowerCase(), old = `${kind} ${d.document_id}`;
+      return line(d.action === 'type' ? `Changed the type of ${d.document_id} from ${kind} to ${words(String(d.new_type)).toLowerCase()}` : d.action === 'replace' ? `Replaced the ${old} with ${d.new_id}` : `Took the ${old} off this case`, null, { note: d.reason ? `“${d.reason}”` : undefined });
+    }
+    case 'fault_share_changed': return line(`Changed the other side's fault from ${d.from}% to ${d.to}%`, 'fault', { note: d.reason ? `“${d.reason}”` : undefined, agreed: true, decision: true, figure: `${d.to}%` });
+    case 'agents_started_over': return line('Asked the agents to read the papers again, from the first step', 'opened');
     case 'plain_letter_asked': return line('Asked for a plain letter, made without AI', null);
     case 'injury_added': return line(`Entered ${money(d.amount_minor)} paid for an injury, kept apart from this claim`, null);
     case 'injury_decided': return line(d.decision === 'follow_up' ? 'Injury money: follow it up as its own case' : 'Injury money: leave it out', null, { note: d.reason ? `“${d.reason}”` : undefined, decision: true });
@@ -78,8 +84,11 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[]): Line | null
     case 'decision_recorded': {
       const latest = p?.id === proposals.findLast((x) => x.agent === p?.agent)?.id;
       const agreed = p?.decision_type === 'fault_split' && d.decision !== 'reject';
-      const pct = d.decision === 'change' ? (latest ? c.third_party_fault_pct : null) : p?.output.agent === 'liability' ? p.output.proposal.third_party_fault_pct : null;
-      return line(decisionText(p, d.decision as Decision, c, latest), p ? kindOf(p) : null, { note: d.reason ? `“${d.reason}”` : undefined, agreed, decision: true, figure: agreed && pct !== null ? `${pct}%` : undefined });
+      // The share can be corrected later. The first correction after this decision knows what was agreed here.
+      const next = agreed && latest ? events.filter((x) => x.action === 'fault_share_changed' && x.created_at > e.created_at).sort((a, b) => a.created_at.localeCompare(b.created_at))[0] : undefined;
+      const then = typeof next?.details.from === 'number' ? next.details.from : null;
+      const pct = then !== null ? then : d.decision === 'change' ? (latest ? c.third_party_fault_pct : null) : p?.output.agent === 'liability' ? p.output.proposal.third_party_fault_pct : null;
+      return line(decisionText(p, d.decision as Decision, c, latest, then), p ? kindOf(p) : null, { note: d.reason ? `“${d.reason}”` : undefined, agreed, decision: true, figure: agreed && pct !== null ? `${pct}%` : undefined });
     }
     case 'case_valued': return line(`We can ask for ${money(d.recoverable_minor) ?? 'an amount not given'}. Expected net: ${money(d.expected_net_minor) ?? 'not given'}`, 'valued', { ...rules, figure: money(d.recoverable_minor) });
     case 'limitation_date_set': return line(`Time limit set to ${d.limitation_date}`, null, rules);
@@ -146,7 +155,7 @@ const plural = (n: number, one: string) => (n === 1 ? `1 ${one}` : `${n} ${one}s
 export function CaseStory({ c, proposals, events }: { c: CaseDetail; proposals: Proposal[]; events: CaseEvent[] }) {
   const [all, setAll] = useState(false);
   // The API sends the newest event first. Reversing before the sort keeps the order of events with the same time.
-  const lines = [...[...events].reverse().map((e) => toLine(e, c, proposals)).filter((l) => l !== null), ...fromCase(c, events)].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  const lines = [...[...events].reverse().map((e) => toLine(e, c, proposals, events)).filter((l) => l !== null), ...fromCase(c, events)].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
   const chapters = toChapters(joinDocuments(lines));
   const over = c.stage === 'closed' || c.stage === 'stopped';
   if (over && chapters.at(-1)?.kind !== 'end') chapters.push({ kind: 'end', lines: [] });

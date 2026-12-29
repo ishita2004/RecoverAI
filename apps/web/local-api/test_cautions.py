@@ -92,8 +92,19 @@ def test_the_insurer_is_read_from_the_documents():
     assert cautions.their_insurer(file(("a", "Third party insurer: One Ltd"), ("b", "Vehicle B insurer: Two Ltd"))) is None  # two answers: a person must look
 
 
+def test_a_clause_that_gives_up_our_right():
+    found = lambda text, kind="policy": keys(file(POLICE, (kind, text)))  # noqa: E731
+    for text in ("Clause 12 Waiver of recovery: we do not recover from named contractors.", "The company agrees to a waiver of\nsubrogation in favour of the landlord.",
+                 "A knock-for-knock agreement applies.", "The insurer shall not recover the loss from the landlord."):
+        assert found(text) == ["waiver"], text
+    for text in ("There is no waiver of recovery rights and no knock-for-knock agreement under this policy.", "The insured must not waive any right to recover.",
+                 "The deductible is waived for glass.\nSection 9 Recovery rights: we may recover."):
+        assert found(text) == [], text
+    assert found("I released Maple Movers from all further claims.", "policyholder_statement") == ["waiver"]
+
+
 def test_each_sample_shows_its_situation(client):
-    expected = {"C-1061": ["same_insurer"], "C-1062": ["injury"], "C-1063": ["no_proof"], "C-1064": ["papers_differ", "copied_paper"], "C-1042": []}
+    expected = {"C-1047": ["waiver"], "C-1022": ["waiver"], "C-1061": ["same_insurer"], "C-1062": ["injury"], "C-1063": ["no_proof"], "C-1064": ["papers_differ", "copied_paper"], "C-1042": []}
     for case in ["C-1038", "C-1031", "C-1019", "C-1047", "C-1026", "C-1055", "C-1050", "C-1022", "C-1015", "C-1009", *expected]:
         r = get(client, f"/cases/{case}/insights")
         assert [c["key"] for c in r["cautions"]] == expected.get(case, []), case
@@ -118,11 +129,15 @@ def test_legal_decides_when_one_insurer_is_on_both_sides(client):
     wait_stage(client, "stopped", "C-1061")
 
 
-def test_a_reason_is_needed_only_when_something_stands_out(client):
+def test_a_plain_approval_needs_no_reason_unless_a_warning_is_serious(client):
+    split, letter, unclear = ({"decision_type": t} for t in ("fault_split", "demand_issue", "eligibility_unclear"))
+    small, waiver, changed = ([{"key": k}] for k in ("papers_differ", "waiver", "paper_changed"))
+    for found, settled, expected in ((small, False, (False, False, True)), ([], False, (False, False, True)), (waiver, False, (True, False, True)),
+                                     (waiver, True, (False, False, True)), (changed, True, (True, True, True))):
+        assert tuple(cautions.needs_reason(p, found, settled) for p in (split, letter, unclear)) == expected, found
     assert get(client, "/cases/C-1038/insights")["reason_needed"] is False
-    p = pending(client, "fault_split", "C-1063")
-    assert decide(client, p, reason="").status_code == 400
-    assert decide(client, p, reason="No proof, so both share the fault.").status_code == 201
+    p = pending(client, "fault_split", "C-1063")  # only statements: a warning, but a small one
+    assert get(client, "/cases/C-1063/insights")["cautions"] and decide(client, p, reason="").status_code == 201
     assert pending(client, "demand_issue", "C-1063")["output"]["proposal"]["amount_minor"] == 3900000
 
 
