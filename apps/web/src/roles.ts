@@ -10,7 +10,7 @@ const RESULTS: [string, string] = ['results', 'Results'], LOG: [string, string] 
 export const WORK: Record<Role, Work> = {
   specialist: { pages: [DAY, QUEUE, MISSED, ['new-claim', 'New claim']], does: 'Adds claims, confirms who was at fault and approves the letters' },
   manager: { pages: [DAY, QUEUE, RESULTS, MISSED], does: 'Follows the results and approves large settlements' },
-  legal: { pages: [DAY, QUEUE], does: 'Decides unclear policies and what happens with injury money' },
+  legal: { pages: [DAY, QUEUE], does: 'Decides unclear policies, injury money and which cases go to court' },
   finance: { pages: [DAY, QUEUE, RESULTS], does: 'Checks payments that do not match' },
   compliance: { pages: [LOG, QUEUE, RESULTS, ['cheat', 'Try to cheat it']], does: 'Reads every case and record, and changes nothing' },
   admin: { pages: [['people', 'People and access'], LOG, ['settings', 'Settings'], ['health', 'System health']], does: 'Looks after people, settings and the system, and sees no claims' },
@@ -20,8 +20,9 @@ export const startPage = (role: Role) => WORK[role].pages[0][0];
 /** A case opens from the queue, so whoever has the queue may open a case. */
 export const mayOpen = (role: Role, page: string) => page === 'home' || WORK[role].pages.some(([path]) => path === (page === 'cases' || page === 'sign-in' ? '' : page));
 
-type Action = 'add_papers' | 'edit_papers' | 'change_fault' | 'new_claim' | 'try_again' | 'choose_offer' | 'add_injury' | 'decide_injury';
+type Action = 'ask_court' | 'add_papers' | 'edit_papers' | 'change_fault' | 'new_claim' | 'try_again' | 'choose_offer' | 'add_injury' | 'decide_injury';
 const ACTIONS: Record<Action, Role[]> = {
+  ask_court: ['specialist', 'manager'],
   edit_papers: ['specialist'], change_fault: ['specialist'], add_papers: ['specialist', 'manager', 'legal', 'finance'], new_claim: ['specialist'], try_again: ['specialist', 'manager', 'legal', 'finance'],
   choose_offer: ['specialist'], add_injury: ['specialist', 'legal'], decide_injury: ['legal'],
 };

@@ -6,6 +6,7 @@ import { Cautions } from '../components/Cautions';
 import { CaseStory } from '../components/CaseStory';
 import { DocumentUpload } from '../components/DocumentUpload';
 import { DocumentViewer } from '../components/DocumentViewer';
+import { CourtPanel } from '../components/Court';
 import { ConfidencePanel, InsightsView } from '../components/Insights';
 import { LettersPanel } from '../components/Letters';
 import { NextStep } from '../components/NextStep';
@@ -53,6 +54,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
   const version = data && JSON.stringify([data.c, data.proposals.map((p) => p.id + p.status)]);
   const { data: insights, error: noInsights, reload: again } = useLoad(useCallback(async () => (version ? api.insights(id) : null), [id, version, data?.events.length])); // A changed paper is an event too.
   const { data: extras, reload: extrasAgain } = useLoad(useCallback(async () => (version ? api.extras(id) : null), [id, version]));
+  const { data: court, reload: courtAgain } = useLoad(useCallback(async () => (version ? api.court(id) : null), [id, version, running, data?.events.length]));
   const { data: talk } = useLoad(useCallback(async () => (version ? api.letters(id) : null), [id, version, data?.events.length]));
   const [tab, setTab] = useState<Tab>(asTab(open));
   useEffect(() => { if (open) setTab(asTab(open)); }, [open]);
@@ -81,12 +83,14 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     agents?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   };
 
-  const toDecision = (p: string) => { show(p); requestAnimationFrame(() => document.querySelector('.two')?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })); };
+  const toDecision = (p: string) => {
+    if (p === court?.court?.proposal_id) { const box = document.getElementById('court'); box?.focus({ preventScroll: true }); box?.scrollIntoView?.({ block: 'center' }); return; }
+    show(p); requestAnimationFrame(() => document.querySelector('.two')?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })); };
 
   // A share that was tried out on the Money tab goes into the decision that waits. The card is made again, so it takes the new number.
   const useShare = (p: string, pct: number) => { (drafts.current[p] ??= {}).fault = pct; setTurn((n) => n + 1); toDecision(p); };
 
-  const changed = (text: string) => { decided(text); extrasAgain(); };
+  const changed = (text: string) => { decided(text); extrasAgain(); courtAgain(); };
   // Only the newest suggestion can be tried again, and only while nobody works on it.
   const retry = current && current.id === proposals.at(-1)?.id && !over && !running ? decided : undefined;
   const hurt = extras?.injury || insights?.cautions?.some((x) => x.key === 'injury');
@@ -100,7 +104,8 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     {c.stop_reason && <p className="notice">{c.stop_reason}</p>}
     {error && <div className="error" role="alert">{error}</div>}
     {!over && !running && <NextStep caseId={c.id} version={`${version} ${events.length}`} steps={howTo(proposals.find((p) => p.status === 'pending'), insights?.reason_needed)} onGo={toDecision} />}
-    <AgentView c={c} proposals={proposals} activity={activity} shown={current} onShow={show} />
+    {court && <CourtPanel caseId={c.id} data={court} over={over} onChanged={() => { reload(); extrasAgain(); courtAgain(); }} />}
+    <AgentView c={c} court={court?.court} proposals={proposals} activity={activity} shown={current} onShow={show} />
     {insights?.cautions && !over && <Cautions items={insights.cautions} onSource={(s) => { setPicked(s); setTab('decision'); }} />}
     {extras?.offer && <SettlementPanel key={extras.offer.id + extras.offer.status} caseId={c.id} offer={extras.offer} over={over} onChanged={changed} />}
     {extras && hurt && <InjuryPanel key={JSON.stringify(extras.injury)} caseId={c.id} extras={extras} over={over} onChanged={changed} />}
@@ -113,7 +118,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     <div className="tab-in" hidden={tab !== 'decision'}>
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
-        {current?.output.status === 'blocked' ? <BlockedCard key={current.id} proposal={current} onAgain={retry} /> : current ? <ProposalCard key={`${current.id}${current.status}${turn}`} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} onAgain={retry} talk={talk} papers={data.events.filter((e) => e.action === 'document_added').length} reasonNeeded={current.status === 'pending' && insights?.reason_needed} />
+        {current?.output.status === 'blocked' ? <BlockedCard key={current.id} proposal={current} onAgain={retry} /> : current ? <ProposalCard key={`${current.id}${current.status}${turn}`} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} onAgain={retry} talk={talk} papers={data.events.filter((e) => e.action === 'document_added').length} reasonNeeded={current.status === 'pending' && insights?.reason_needed} limit={insights?.fault_limit?.proposal_id === current.id ? insights.fault_limit : null} />
           : <section className="panel"><h2>No suggestions yet</h2><p className="muted">No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></section>}
       </div>
       {proposals.length > 1 && <details className="panel all"><summary>All {proposals.length} suggestions</summary><p className="muted small">Everything the agents said on this case. Open an older one to read it.</p><Table head={['Agent', 'Suggestion', 'State', '']}>

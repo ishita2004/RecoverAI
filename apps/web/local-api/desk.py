@@ -81,7 +81,7 @@ def my_day(user: Any, users: list[Any], cases: list[dict[str, Any]], events: lis
                "days_left": left, "recoverable_minor": case["recoverable_minor"]}
         decides = False
         for p in (p for p in c["file"]["proposals"] if p["status"] == "pending"):
-            can = lambda u, p=p: may_approve(u.role, u.authority_limit_minor, p["decision_type"], p["output"].get("amount_minor", 0))  # noqa: E731
+            can = lambda u, p=p: u.role in p.get("roles", (u.role,)) and may_approve(u.role, u.authority_limit_minor, p["decision_type"], p["output"].get("amount_minor", 0))  # noqa: E731
             if can(user):
                 decides = True
                 decide.append({**row, "decision_type": p["decision_type"], "waiting_days": max((now - datetime.fromisoformat(p["created_at"])).days, 0),

@@ -34,15 +34,16 @@ export function ConfidencePanel({ insights, onWhy }: { insights: Insights; onWhy
   return <section className={`panel conf ${c ? TONE[c.level] : ''}`} aria-label="Confidence">
     {c && <Ring score={c.score} level={c.level} size={92} />}
     <div className="conf-score"><h2>Confidence in the evidence</h2>
-      {c ? <><p className="conf-number">{c.score} out of 100 <LevelTag level={c.level} /></p>{c.summary && <p className="muted conf-means">{c.summary}</p>}</> : <p className="muted">{insights.no_score_reason}</p>}</div>
+      {c ? <><p className="conf-number">{c.score} out of 100 <LevelTag level={c.level} /></p>{c.summary && <p className="muted conf-means">{c.summary}</p>}{insights.fault_limit && <p className="muted conf-means">At this score the AI may put {insights.fault_limit.pct}% of the fault on the other side at most.</p>}</> : <p className="muted">{insights.no_score_reason}</p>}</div>
     <div className="btns">{c && <button className="btn" onClick={onWhy}>See why</button>}<ReportButton caseId={insights.case_id} /></div>
   </section>;
 }
 
 function Checks({ c }: { c: Confidence }) {
   return <section className="panel"><h2>Why {c.score} out of 100?</h2>
-    <ul className="checks">{c.checks.map((k) => <li key={k.key}><div><b>{k.label}</b><span className="muted">{k.detail}{k.why && ` ${k.why}`}</span></div><span className="num">{k.points} of {k.max_points}</span><Meter value={k.points} max={k.max_points} /></li>)}</ul>
-    <p className="muted small" style={{ margin: 0 }}>Fixed checks work out this score from the documents. It is not the AI's own opinion, and it is not the chance of getting the money back. {c.scale}</p></section>;
+    <ul className="checks">{c.checks.map((k) => <li key={k.key}><div><b>{k.label}</b><span className="muted">{k.detail}{k.why && ` ${k.why}`}</span></div><span className="num">{k.points} of {k.max_points}</span><Meter value={k.points} max={k.max_points} />
+      {!!k.issues?.length && <ol className="check-issues">{k.issues.map((x) => <li key={x.title + x.text}><b>{x.title}</b><span>{x.text}</span><span className="muted">What to do: {x.action}</span></li>)}</ol>}</li>)}</ul>
+    <p className="muted small" style={{ margin: 0 }}>Fixed checks work out this score from the documents. It is not the AI's own opinion, and it is not the chance of getting the money back. {c.scale} The AI may suggest up to 100% fault at a high score, 80% at medium and 50% at low.</p></section>;
 }
 
 export function InsightsView({ insights, onSource }: { insights: Insights; onSource: (proposalId: string, source: Evidence) => void }) {

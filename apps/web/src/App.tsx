@@ -42,6 +42,12 @@ export function App() {
     if (user?.role === 'specialist' && !usingMock) api.cases().then((all) => setSamples(all.some((c) => c.id === 'C-1038')), () => {});
   }, [user]);
 
+  useEffect(() => {
+    const out = (e: Event) => { setUser(null); setProblem((e as CustomEvent<string>).detail); };
+    window.addEventListener('signed-out', out);
+    return () => window.removeEventListener('signed-out', out);
+  }, []);
+
   const menu = useRef<HTMLElement>(null);
   useEffect(() => { // On a phone the menu is wider than the screen, so bring the open page into view.
     const m = menu.current, open = m?.querySelector<HTMLElement>('[aria-current=page]');

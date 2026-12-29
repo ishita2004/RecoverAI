@@ -63,6 +63,12 @@ def decide(client, p, user=1, decision="approve", changed=None, reason="Checked.
     return client.post(f"/proposals/{p['id']}/decision", headers=as_user(user), json={"decision": decision, "reason": reason, "changed_output": changed})
 
 
+def full_fault(client, p, pct=100):
+    """A person goes above what the confidence allows the AI, with a reason."""
+    now = p["output"]["proposal"]
+    return decide(client, p) if now["third_party_fault_pct"] == pct else decide(client, p, decision="change", changed={**now, "third_party_fault_pct": pct}, reason="The police fined their driver.")
+
+
 def reject(client, p, reason, user=1):
     assert decide(client, p, user, "reject", reason=reason).status_code == 201
     time.sleep(0.5)  # role D's workflow misses a signal that comes within milliseconds of a rejection; no person is that fast

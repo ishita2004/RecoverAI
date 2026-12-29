@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import sample_cases
 import server
-from test_server import as_user, check, decide, get, pending, reject, wait_stage
+from test_server import as_user, check, decide, full_fault, get, pending, reject, wait_stage
 
 TARGETS = {  # case -> stage, decision that waits
     "C-1038": ("demand", "demand_issue"), "C-1031": ("negotiate", "reply_issue"), "C-1019": ("payment", "payment_mismatch"),
@@ -169,7 +169,7 @@ def test_legal_and_a_rejected_fault_split_continue(client):
     reject(client, first, "Need the partner list")
     add(client, "C-1047")
     p = pending(client, "fault_split", "C-1047")
-    assert p["id"] != first["id"] and decide(client, p).status_code == 201
+    assert p["id"] != first["id"] and full_fault(client, p).status_code == 201
     first = pending(client, "demand_issue", "C-1047")
     reject(client, first, "Not yet")
     add(client, "C-1047")

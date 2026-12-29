@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
-import type { Decision, Evidence, NegotiationProposal, Proposal, Talk } from '../api/types';
+import type { Decision, Evidence, FaultLimit, NegotiationProposal, Proposal, Talk } from '../api/types';
 import { BeforeSend } from './BeforeSend';
 import { LetterCheck, useLetterCheck } from './LetterCheck';
 import { TheirLetter } from './Letters';
@@ -11,9 +11,17 @@ import { useMay, whoDecides } from '../roles';
 
 /** What a person has typed but not sent. The case page keeps it while another suggestion is shown. */
 export interface Draft { fault?: number; letter?: string; reason?: string }
-interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean; onAgain?: (message: string) => void; talk?: Talk | null; papers?: number }
+interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean; limit?: FaultLimit | null; onAgain?: (message: string) => void; talk?: Talk | null; papers?: number }
 
 const DONE: Record<Decision, string> = { approve: 'approved.', change: 'your changed version was approved.', reject: 'rejected.' };
+
+/** The share the AI may suggest depends on the confidence. The API sets the limit. This only explains it. */
+function LimitNote({ limit: { pct, score, level, lowered }, suggested, waiting }: { limit: FaultLimit; suggested: number; waiting: boolean }) {
+  if (lowered) return <div className="notice"><strong>The AI first said {lowered.said_pct}%.</strong> The confidence was {lowered.score} out of 100 ({lowered.level}), and that supports {lowered.pct}% at most, so the suggestion was lowered.{waiting && ' Better papers raise the limit. You can also choose more yourself, with a reason.'}</div>;
+  if (!waiting) return null;
+  return suggested > pct ? <div className="notice"><strong>This is more than the papers support.</strong> The confidence is {score} out of 100 ({level}), and that supports {pct}% at most. Move the slider down, or write why {suggested}% is right.</div>
+    : <p className="muted small">The confidence is {score} out of 100 ({level}), so the AI may suggest {pct}% at most.</p>;
+}
 
 /** A blocked agent may send an empty proposal (Q-O13), so it gets its own simple card. */
 export function BlockedCard({ proposal: p, onAgain }: { proposal: Proposal; onAgain?: (message: string) => void }) {
@@ -27,7 +35,7 @@ export function BlockedCard({ proposal: p, onAgain }: { proposal: Proposal; onAg
 }
 
 /** Shows one agent suggestion with its sources, and records a person's decision. The API decides who is allowed. */
-export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded, onAgain, talk, papers = 0 }: Props) {
+export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded: serious, limit, onAgain, talk, papers = 0 }: Props) {
   const out = p.output;
   const { me, mayDecide } = useMay();
   const waiting = p.status === 'pending';
@@ -48,6 +56,8 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
   const changed = out.agent === 'liability' && fault !== out.proposal.third_party_fault_pct ? { ...out.proposal, third_party_fault_pct: fault }
     : out.agent === 'negotiation' && letter !== out.proposal.letter_text ? { ...out.proposal, letter_text: letter } : null;
 
+  const tooHigh = out.agent === 'liability' && !!limit && fault > limit.pct; // More than the papers can carry, so a person must say why.
+  const reasonNeeded = serious || tooHigh;
   const newShare = out.agent === 'liability' && changed !== null;
   const askWhy = reasonNeeded || newShare || note;
 
@@ -55,7 +65,7 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
     // A plain approval is one click. Other words in a letter need no reason either: the history keeps both versions.
     if (!reason.trim() && (decision === 'reject' || reasonNeeded || newShare)) {
       setNote(true);
-      return setError(decision === 'reject' ? 'Write why you reject it, then press Reject again.' : newShare ? 'Write why you changed the share.' : 'There is a serious warning on this case, so write a reason first.');
+      return setError(decision === 'reject' ? 'Write why you reject it, then press Reject again.' : newShare ? 'Write why you changed the share.' : tooHigh && !serious ? `The papers support ${limit!.pct}% at most. Write why you approve ${fault}%.` : 'There is a serious warning on this case, so write a reason first.');
     }
     if (out.agent === 'negotiation' && decision !== 'reject' && !letter.trim()) return setError('The letter is empty.');
     setBusy(true);
@@ -82,6 +92,7 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
     {out.agent === 'payment' && <><p>The Collect agent says this payment is: <strong>{words(out.proposal.match)}</strong></p>
       <dl className="facts" style={{ gridTemplateColumns: '1fr 1fr', marginBottom: 14 }}><div><dt>Still owed</dt><dd>{inr(out.proposal.balance_minor)}</dd></div><div><dt>Payment and demand</dt><dd className="id">{out.proposal.payment_id}, {out.proposal.demand_id ?? 'no demand'}</dd></div></dl></>}
     {out.agent === 'liability' && <><p>{p.status === 'changed' ? 'A person changed the split:' : 'The Prove agent suggests'} the other side was {out.proposal.third_party_fault_pct}% at fault.</p>
+      {limit && <LimitNote limit={limit} suggested={out.proposal.third_party_fault_pct} waiting={waiting} />}
       <ul className="ticks">{out.proposal.checklist.map((c) => <li key={c.item}>{c.item}: <strong>{c.available ? 'we have it' : 'missing'}</strong></li>)}</ul></>}
 
     {out.conflicts.length > 0 && <div className="conflict"><strong>{out.agent === 'eligibility' ? 'Why a person must decide' : out.agent === 'negotiation' ? 'Points in their letter' : 'The evidence disagrees'}</strong><ul>{out.conflicts.map((c) => <li key={c}>{out.agent === 'negotiation' ? c.replace(/^The other side disputes /, '') : c}</li>)}</ul>{out.agent === 'liability' && open && <p className="small conflict-help">The agent does not pick a side by itself. Read these papers, then decide how much this counts.</p>}</div>}

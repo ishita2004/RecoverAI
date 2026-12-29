@@ -45,7 +45,9 @@ After a new claim's last document is added, the agents wait 20 seconds before th
 
 Only the courtroom can use the AI, everything else here is fixed checks. The courtroom uses prepared texts for the sample cases, and the AI model for new claims.
 
-**Sign-in:** you choose an invented person, with no password. To use passwords, double-click `set-password.cmd` for each person, add `LOGIN_MODE=password` to the `.env` file, and start again. This is only for local use, until the company sign-in exists.
+**Sign-in with a code by Gmail:** fill `GMAIL_ADDRESS` and `GMAIL_APP_PASSWORD` in the `.env` file ([app password](https://myaccount.google.com/apppasswords)) and start again. You choose a person, a 6-digit code goes to that one address, and only the code lets you in. It works once, for five minutes, and a sign-in lasts eight hours or until the API starts again. This is authentication (who are you?). The roles are the authorization (what may you do?). Is there no internet? `LOGIN_MODE=choose` turns the code off. The page of the other side stays open without sign-in, because it plays another company in the demo.
+
+**Sign-in without the Gmail lines:** you choose an invented person, with no password. To use passwords, double-click `set-password.cmd` for each person, add `LOGIN_MODE=password` to the `.env` file, and start again. This is only for local use, until the company sign-in exists.
 
 Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local-api/` when role B's `apps/api` is ready.
 
@@ -63,6 +65,9 @@ Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local
 - **Backup:** `start-docker.cmd` makes one before every update, and `backup-docker.cmd` makes one at any time, while the website keeps running. Every backup is checked. `restore-docker.cmd NAME` brings one back and puts the present cases aside. The files are in `backups` (not in Git) and are **not encrypted**. They are on the same computer, so copy them somewhere else too.
 - **Database:** in Docker the cases are in PostgreSQL, in the tables of `contracts/database.md`, made by the numbered files in `migrations`. The history can only grow: PostgreSQL refuses to change or delete it. Every change is also written to the file `cases.db`. If PostgreSQL stops, the website goes on with the file; if the file is lost, everything comes back from PostgreSQL. `test_database.py` tests both. `start-local.cmd` uses only the file.
 - **Online copy of the papers (optional):** put `AZURE_STORAGE_CONNECTION_STRING=...` in `.env`, run `check-blob-storage.cmd`, then `start-docker.cmd`. Papers are copied to a private container in the background. The website never waits for Azure and never needs it to open a paper. The key is never in Git, in a log or on a page.
+- **Remove a person:** the admin does this on the page People and access, with the key `REMOVE_PERSON_KEY` from `.env`. The person loses access at once, the history keeps the name, and the same key brings the person back.
+- **Fault and confidence:** weak papers cannot carry a big share of the fault. The AI may suggest up to 100% at a high confidence (80 or more), 80% at medium and 50% at low (below 55). A person can choose more, with a reason. These limits are test values.
+- **Escalate to court:** a button on the case page, for the specialist and the manager. A manager and legal must both approve. Then a fixed letter goes to the other side by itself, and the agents write no more letters on that case.
 - **Limits:** 12 AI requests, 60 papers and 20 reports a minute for one person, and more in `local-api/guard.py`. Above that the API answers 429 and says how long to wait.
 - **Tracking number:** every answer has `X-Request-ID`. An unexpected error shows the number to the person, and `docker logs recoverai-demo-case-api-1` and the agent containers have the same one. The log has no names, questions or paper texts.
 - **Speed:** `local-api/speed_test.py`, on a copy with the 16 sample cases, one computer, 29 December 2026. It only reads pages and does not ask the AI.

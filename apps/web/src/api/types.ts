@@ -81,7 +81,7 @@ export interface NextStep { step: { kind: 'decide' | 'stuck' | 'other_side' | 'p
 
 /** GET /cases/{id}/letters: both sides' letters and the payments, oldest first. `answers` gives for each of our answers the letter it belongs to. */
 export interface Talk {
-  talk: { from: 'us' | 'them'; kind: 'send_demand' | 'send_reply' | 'send_reminder' | 'reply' | 'offer' | 'payment'; text: string; amount_minor: number | null; at: string; document_id: string | null; attached: ReadDocument[] }[];
+  talk: { from: 'us' | 'them'; kind: 'send_demand' | 'send_reply' | 'send_reminder' | 'court_notice' | 'reply' | 'offer' | 'payment'; text: string; amount_minor: number | null; at: string; document_id: string | null; attached: ReadDocument[] }[];
   answers: Record<string, string | null>;
 }
 
@@ -94,7 +94,7 @@ export interface Activity { running: { agent: Agent; started_at: string; documen
 
 export type Level = 'high' | 'medium' | 'low';
 /** The points add up to the score. `papers` is only there once the Prove agent has finished. */
-export interface Confidence { score: number; level: Level; checks: { key: 'sources' | 'agreement' | 'papers' | 'support'; label: string; detail: string; /** Why it got these points. */ why?: string; points: number; max_points: number }[]; /** What the score means, and where it lost the most. */ summary?: string; scale?: string }
+export interface Confidence { score: number; level: Level; checks: { key: 'sources' | 'agreement' | 'papers' | 'support'; label: string; detail: string; /** Why it got these points. */ why?: string; points: number; max_points: number; /** Each thing that cost points, and what to do. */ issues?: { title: string; text: string; action: string }[] }[]; /** What the score means, and where it lost the most. */ summary?: string; scale?: string }
 /** exact: the same words are on the page. close: the same facts in other words. missing: not found there. */
 export interface CheckedSource extends Evidence { type: string; match: 'exact' | 'close' | 'missing' }
 /** GET /cases/{id}/insights: how well the documents support the answers. GET /cases/{id}/report is the same as a PDF. */
@@ -111,7 +111,10 @@ export interface Insights {
   cautions?: Caution[];
   /** True when the waiting decision needs a written reason. The API checks it too. */
   reason_needed?: boolean;
+  /** The most fault the AI may suggest at this confidence. `lowered` is there when it first said more. */
+  fault_limit?: FaultLimit | null;
 }
+export interface FaultLimit { proposal_id: string; pct: number; score: number; level: Confidence['level']; lowered: { said_pct: number; pct: number; score: number; level: Confidence['level'] } | null }
 export interface Caution { key: 'same_insurer' | 'not_covered' | 'injury' | 'no_proof' | 'papers_differ' | 'copied_paper' | 'waiver' | 'paper_changed'; title: string; text: string; action: string; who: Role; sources: Evidence[] }
 
 /** POST /cases/{id}/details: what the import in contract 1.0 cannot carry (Q-O1). Only before the agents start. */
@@ -182,9 +185,22 @@ export interface WhatIf {
 /** GET /history/check: does every record still fit its seal? */
 export interface HistoryCheck { records: number; ok: boolean; last_seal: string; wrong: { id: string; case_id: string; action: string } | null }
 
+/** POST /login/code. */
+export interface CodeSent { ticket: string; sent_to: string; minutes: number; again_seconds: number }
+export interface AdminPerson extends User { removed?: { at: string; by: string; reason: string } | null; only_one?: boolean; open_cases?: number }
+/** GET /cases/{id}/court. `why_not` says why this case cannot be escalated now. `letter` is what would be sent. */
+export interface CourtState {
+  case_id: string; why_not: string | null; letter: string | null;
+  court: { state: 'asked' | 'sending' | 'sent' | 'rejected' | 'failed'; proposal_id: string; reason: string; problem: string | null; letter: string; asked_by: string; asked_at: string; sent_at: string | null;
+    waits_for: Role[]; people: { name: string; role: Role }[]; approved: { name: string; role: Role }[] } | null;
+}
+
 /** GET /admin/overview: what is really running, for the admin pages. */
 export interface AdminOverview {
-  users: User[];
+  /** `removed` is there when this person has no access any more. `only_one`: nobody else has this role. */
+  users: AdminPerson[];
+  /** False when no key is set, so nobody can be removed. */
+  can_remove?: boolean;
   approvers: { decision_type: DecisionType; roles: Role[] }[];
   events: CaseEvent[];
   settings: { name: string; value: string }[];

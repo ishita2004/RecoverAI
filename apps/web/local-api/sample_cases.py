@@ -28,6 +28,7 @@ class Step:
     text: str                   # reason of the approval, text of the reply, or bank reference
     decision_type: str = ""     # for approve
     amount_minor: int = 0       # for payment and offer
+    fault: int | None = None    # the share this person chose, when it is not what the agent may suggest
 
 
 @dataclass
@@ -257,7 +258,7 @@ def all_cases(today: date) -> list[Sample]:
             "Your insured made a U-turn on Temple Road where a sign does not allow it, and our customer could not avoid her car (D-153, page 1). A photo shows the sign (D-154, page 1). "
             "Your insured was responsible for {{fault_pct}} of the loss.\n\nWe have paid our customer for the damage. We ask you to pay {{amount}}.",
             "Thank you for your reply. The sign is clearly visible in our photo (D-154, page 1), and the police report names it too (D-153, page 1). Our customer's lights were already counted in the share of {{fault_pct}}.\n\nWe still ask you to pay {{amount}}.",
-            [Step(146, "approve", "Sign and police report agree.", "fault_split"), Step(141, "approve", "Letter checked.", "demand_issue"),
+            [Step(146, "approve", "Sign and police report agree. The lights were off, so not 100%.", "fault_split", fault=90), Step(141, "approve", "Letter checked.", "demand_issue"),
              Step(125, "reply", "We have read your letter about our insured Anita Rego.\nShe did not see any sign that forbids a U-turn."), Step(122, "approve", "The photo answers their point.", "reply_issue"),
              Step(98, "payment", "NEFT-DEMO-2210", amount_minor=7000000), Step(97, "approve", "First part received. The rest stays open.", "payment_mismatch"),
              Step(66, "payment", "NEFT-DEMO-2894", amount_minor=4700000)], ("stage", "closed"), ("that a sign forbids a U-turn there",)),

@@ -1,4 +1,4 @@
-"""Sign-in with a password. PROPOSED by role A, for the local run only, until the team's company sign-in exists.
+"""Sign-in with a password, and the tokens for every real sign-in (see also mail_code.py). PROPOSED by role A, for the local run only, until the team's company sign-in exists.
 
 It is off by default: the login page then shows the invented people to choose from. To turn it on:
   1. double-click set-password.cmd and give each person a password;
@@ -8,9 +8,12 @@ Only a salted hash of a password is kept, in data-login/. Tokens are random, las
 
 import hashlib
 import json
+import os
 import secrets
 import time
 from pathlib import Path
+
+import mail_code
 
 FILE = Path(__file__).parent / "data-login" / "passwords.json"
 TOKEN_SECONDS = 8 * 3600
@@ -58,11 +61,23 @@ def sign_in(email: str, password: str, user_id: str | None) -> str | None:
         recent.append(now)
         return None
     _wrong.pop(email, None)
+    return give_token(user_id)
+
+
+def give_token(user_id: str) -> str:
+    """Only after somebody has shown who they are."""
+    now = time.time()
     for old in [k for k, (_, end) in _tokens.items() if end < now]:
         del _tokens[old]
     token = secrets.token_urlsafe(32)
     _tokens[_key(token)] = (user_id, now + TOKEN_SECONDS)
     return token
+
+
+def mode() -> str:
+    """choose, password or code. With the Gmail lines in .env a code is needed, unless LOGIN_MODE says something else."""
+    asked = os.environ.get("LOGIN_MODE", "").strip().lower()
+    return asked if asked in ("choose", "password", "code") else "code" if mail_code.ready() else "choose"
 
 
 def user_of(token: str) -> str | None:

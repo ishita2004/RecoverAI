@@ -45,6 +45,10 @@ services:
       CASES_DATABASE_URL: "postgresql://recoverai:${CASES_DB_PASSWORD:-local-only}@postgres:5432/recoverai"
       AZURE_STORAGE_CONNECTION_STRING:   # optional: an extra online copy of the papers
       AZURE_STORAGE_CONTAINER:
+      REMOVE_PERSON_KEY:   # the admin types it to remove a person
+      LOGIN_MODE:   # choose turns the code by Gmail off
+      GMAIL_ADDRESS:
+      GMAIL_APP_PASSWORD:
     volumes: ["cases:/data"]
     healthcheck: {start_period: 180s}   # the first start prepares the sample cases
     depends_on:
@@ -116,6 +120,17 @@ services:
     healthcheck: {disable: true}
     environment: {DATA_DIR: /data/cases, WORKFLOWS_FILE: /workflows/workflows.db, BACKUP_DIR: /backups}
     volumes: ["cases:/data", "workflows:/workflows", "../backups:/backups"]
+
+  # ---- only for show-database.cmd: a page to look at PostgreSQL. It can only read, and only this computer can open it.
+  database-page:
+    image: sosedoff/pgweb:0.17.0
+    profiles: [tools]
+    restart: "no"
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    command: [pgweb, --bind=0.0.0.0, --listen=8081, --readonly, --lock-session, --no-ssh]
+    environment: {PGWEB_DATABASE_URL: "postgres://recoverai_viewer:view-only@postgres:5432/recoverai?sslmode=disable"}
+    ports: ["127.0.0.1:8081:8081"]
 
 volumes:
   cases:

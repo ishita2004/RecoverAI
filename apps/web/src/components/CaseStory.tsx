@@ -40,8 +40,9 @@ function decisionText(p: Proposal | undefined, decision: Decision, c: CaseDetail
     case 'settlement': return yes ? `${verb} the settlement of ${amount}` : 'Rejected the settlement';
     case 'eligibility_unclear': return yes ? 'Confirmed that we may recover' : 'Said that we may not recover';
     case 'write_off': return yes ? 'Approved the write-off' : 'Rejected the write-off';
+    case 'legal_action': return yes ? 'Approved going to court' : 'Said no to the court';
     case 'payment_mismatch': return !yes ? 'Rejected the payment match' : out.agent === 'payment' && out.proposal.match === 'partial' ? `Accepted the part payment. ${inr(out.proposal.balance_minor)} still owed` : 'Accepted the payment';
-    default: return `${verb}: ${DECISIONS[p.decision_type].toLowerCase()}`;
+    default: return `${verb} a suggestion`; // a kind of decision this page does not know yet
   }
 }
 
@@ -73,6 +74,8 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[], events: Case
     case 'fault_share_changed': return line(`Changed the other side's fault from ${d.from}% to ${d.to}%`, 'fault', { note: d.reason ? `“${d.reason}”` : undefined, agreed: true, decision: true, figure: `${d.to}%` });
     case 'agents_started_over': return line('Asked the agents to read the papers again, from the first step', 'opened');
     case 'plain_letter_asked': return line('Asked for a plain letter, made without AI', null);
+    case 'court_asked': return line('Asked to take this case to court', 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
+    case 'court_notice': return line(d.status === 'sent' ? 'The court notice was sent' : 'The court notice could not be sent', 'reply', { sent: d.status === 'sent' });
     case 'injury_added': return line(`Entered ${money(d.amount_minor)} paid for an injury, kept apart from this claim`, null);
     case 'injury_decided': return line(d.decision === 'follow_up' ? 'Injury money: follow it up as its own case' : 'Injury money: leave it out', null, { note: d.reason ? `“${d.reason}”` : undefined, decision: true });
     case 'document_added': return line('', e.actor === 'other_side' ? 'reply' : null, { docs: [words(String(d.type ?? 'document')).toLowerCase()] });
@@ -146,7 +149,7 @@ function title({ kind, lines }: Chapter, c: CaseDetail): string {
   if (failed && kind === 'letter') return 'The Ask agent could not write';
   return {
     opened: 'Claim opened', found: 'Who may be at fault', checked: 'Checked if we may recover', fault: lines.some((l) => l.agreed) ? 'Fault agreed' : 'Who was at fault',
-    valued: 'Case valued', letter: lines.some((l) => l.sent) ? 'Letter sent' : 'Letter written', reply: 'The other side replied', payment: 'Payment', end: c.stage === 'stopped' ? 'Case stopped' : 'Case closed',
+    valued: 'Case valued', letter: lines.some((l) => l.sent) ? 'Letter sent' : 'Letter written', reply: lines.some((l) => l.text === 'The court notice was sent') ? 'Escalated to court' : 'The other side replied', payment: 'Payment', end: c.stage === 'stopped' ? 'Case stopped' : 'Case closed',
   }[kind];
 }
 const day = (iso: string) => iso.slice(0, 10);

@@ -91,12 +91,12 @@ def test_injury_money_stays_apart_and_legal_decides(client):
 
 def test_password_sign_in(client, tmp_path, monkeypatch):
     monkeypatch.setattr(login, "FILE", tmp_path / "p" / "passwords.json")
-    assert client.get("/login").json() == {"mode": "choose"} and client.post("/login", json={"email": "a", "password": "b"}).status_code == 409
+    assert client.get("/login").json() == {"mode": "choose", "removed": []} and client.post("/login", json={"email": "a", "password": "b"}).status_code == 409
     with pytest.raises(ValueError):
         login.set_password("asha@example.com", "short")
     login.set_password("Asha@example.com", "a long password")
     assert "a long password" not in login.FILE.read_text()
-    monkeypatch.setattr(server, "PASSWORD_LOGIN", True)
+    monkeypatch.setattr(server, "LOGIN", "password")
     assert client.get("/me", headers=as_user(1)).status_code == 401  # the invented tokens stop working
     good = client.post("/login", json={"email": " ASHA@example.com ", "password": "a long password"})
     token = {"Authorization": f"Bearer {good.json()['token']}"}

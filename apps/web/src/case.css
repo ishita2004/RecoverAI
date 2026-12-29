@@ -129,8 +129,9 @@ button.agent-box:hover{background:var(--bg)}
 .conf-number{margin:4px 0 0;color:var(--muted)}
 .conf-number .tag{margin-left:8px}
 .checks{list-style:none;margin:0 0 16px;padding:0;display:grid;gap:16px}
-.checks li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px}
+.checks>li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px}
 .checks b,.checks .muted{display:block}.checks .ch-meter{grid-column:1/-1}
+.check-issues{grid-column:1/-1;margin:4px 0 0;padding:16px 20px 16px 38px;display:grid;gap:14px;border-radius:14px;background:var(--wait-soft)}.check-issues span{display:block;overflow-wrap:anywhere}
 .notes{margin:0;padding:0;list-style:none;display:grid;gap:8px}
 .notes li{padding:11px 14px;border-radius:var(--small-radius);background:var(--bg);overflow-wrap:anywhere}
 .notes .warn{background:var(--wait-soft)}.notes .good{background:var(--good-soft)}

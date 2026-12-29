@@ -39,5 +39,15 @@
 /* The policy file on the New claim page */
 .their-policy{grid-column:1/-1;margin-top:16px}.their-policy p{margin:0}.their-policy .btns{margin-top:8px;align-items:center;overflow-wrap:anywhere}.their-policy .btn{position:relative;cursor:pointer}.their-policy .btn:focus-within{outline:3px solid var(--ink);outline-offset:2px}
 
+/* "Are you sure?", the court panel, and the button on a person's card */
+.sure{border:0;border-radius:24px;padding:28px;width:min(560px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto;background:var(--panel);color:var(--ink)}
+.sure::backdrop{background:#1b1b1b73}.sure h2{margin:0 0 12px}.sure .page{max-height:240px;overflow:auto;white-space:pre-wrap}.sure .btns{margin-top:20px;justify-content:flex-end}
+.court{scroll-margin-top:90px}.court:focus{outline:none}.court>:last-child{margin-bottom:0}.court details{margin:0 0 16px}.court details .page{margin-top:10px;white-space:pre-wrap}
+.court-ask{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}.court-ask>div{flex:1 1 320px}.court-ask h2,.court-ask p{margin:0}.court-ask p{margin-top:6px}
+.people.grid .access{width:auto;margin-left:auto;padding:8px 14px;border-radius:99px;font-size:13.5px;white-space:nowrap;background:var(--bg)}.people.grid .gone .face,.people.grid .gone b{opacity:.55}.people .gone-note{margin-top:4px}
+
+/* The code at sign-in */
+.code-box{font:600 30px/1.2 var(--mono,monospace);letter-spacing:.32em;text-align:center;padding:14px 10px 14px .7em}.code-step .btns{margin-top:18px;flex-wrap:wrap}.code-step .btn.main{margin-top:14px;width:100%;justify-content:center}
+
 @media(max-width:1000px){.day{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:820px){.day-list a{gap:10px}.papers li{grid-template-columns:44px minmax(0,1fr);padding:14px}.paper-do{grid-column:2;justify-content:flex-start}}

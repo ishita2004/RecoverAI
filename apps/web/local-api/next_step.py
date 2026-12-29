@@ -14,7 +14,8 @@ AFTER = {"eligibility_unclear": "The agents continue after that.", "fault_split"
 AGENTS = {"detection": "Find", "eligibility": "Check", "liability": "Prove", "valuation": "Value", "negotiation": "Ask", "payment": "Collect"}
 
 
-def next_step(user: Any, users: list[Any], case_file: dict[str, Any], outputs: dict[str, dict[str, Any]], events: list[dict[str, Any]], offer: dict[str, Any] | None, they_wrote: str | None = None) -> dict[str, Any] | None:
+def next_step(user: Any, users: list[Any], case_file: dict[str, Any], outputs: dict[str, dict[str, Any]], events: list[dict[str, Any]], offer: dict[str, Any] | None, they_wrote: str | None = None,
+              court: dict[str, Any] | None = None) -> dict[str, Any] | None:
     """None while an agent works or when the case is over: then the page already says so. `events` are those of this case, oldest first."""
     case, proposals = case_file["case"], case_file["proposals"]
     if case["stage"] in ("closed", "stopped"):
@@ -23,6 +24,12 @@ def next_step(user: Any, users: list[Any], case_file: dict[str, Any], outputs: d
     def step(kind: str, title: str, text: list[str], who: list[Any] | None = None) -> dict[str, Any]:
         return {"kind": kind, "title": title, "text": " ".join(t for t in text if t), "who": [{"name": u.name, "role": u.role} for u in who or []], "you": any(u.id == user.id for u in who or [])}
 
+    if court and court["state"] == "sent":
+        return step("other_side", "This case is in court", ["The other side has the court notice. The agents write no more letters. If they pay, the payment is checked as usual."])
+    if court and court["state"] == "asked":
+        who = [u for u in users if u.role in court["waits_for"]]
+        if any(u.id == user.id for u in who) or not any(p["status"] == "pending" for p in proposals):
+            return step("decide", "Decide if this case goes to court", ["The court notice goes out by itself after the last approval."], who) | {"proposal_id": court["proposal_id"], "they_wrote": None}
     if not proposals:
         return step("papers", "Add the papers of this claim", ["The agents start by themselves a few seconds after the last paper."]) if not case_file["documents"] else None
     p = next((x for x in proposals if x["status"] == "pending"), None)

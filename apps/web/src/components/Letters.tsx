@@ -3,7 +3,7 @@ import type { Talk } from '../api/types';
 import { inr, time, words } from '../format';
 
 type Entry = Talk['talk'][number];
-const KIND: Record<Entry['kind'], string> = { send_demand: 'Our demand letter', send_reply: 'Our answer', send_reminder: 'Our reminder', reply: 'Their reply', offer: 'Their offer', payment: 'Their payment' };
+const KIND: Record<Entry['kind'], string> = { send_demand: 'Our demand letter', send_reply: 'Our answer', send_reminder: 'Our reminder', court_notice: 'Our court notice', reply: 'Their reply', offer: 'Their offer', payment: 'Their payment' };
 
 /** The letter that one of our answers belongs to, shown right above that answer. */
 export function TheirLetter({ talk, proposalId }: { talk: Talk; proposalId: string }) {

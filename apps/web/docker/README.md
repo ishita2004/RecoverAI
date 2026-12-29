@@ -8,6 +8,7 @@ Start: open Docker Desktop, wait for "Engine running", then double-click `start-
 |---|---|
 | http://localhost:8080 | The website |
 | http://localhost:8080/other-side | The other side: inbox, reply, pay |
+| http://localhost:8081 | The database, only to look at. Double-click `show-database.cmd` first |
 | http://localhost:8233 | Temporal: the step of every case |
 
 ## The 13 containers

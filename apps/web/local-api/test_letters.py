@@ -6,7 +6,7 @@ import pytest
 
 import letters
 import server
-from test_server import as_user, decide, get, pending, reject, wait_stage
+from test_server import as_user, decide, full_fault, get, pending, reject, wait_stage
 from test_with_model import ASKED, MODE, REPORT, add, client, new_case, newest, normal, other  # noqa: F401  (client and normal are fixtures)
 
 DOCS = [{"id": "D-7", "pages": [{"page": 1}, {"page": 2}]}, {"id": "D-8", "pages": []}]
@@ -84,7 +84,7 @@ def again(client, p, how="agent", user=1):  # noqa: F811
 def to_the_letter(client, claim):  # noqa: F811
     case = new_case(client, claim)
     add(client, case, "report.txt", REPORT, "text/plain", "police_report")
-    assert decide(client, pending(client, "fault_split", case)).status_code == 201
+    assert full_fault(client, pending(client, "fault_split", case)).status_code == 201
     return case, pending(client, "demand_issue", case)
 
 

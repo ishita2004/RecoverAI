@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { Activity, Agent, AgentRun, CaseDetail, Proposal, ReadDocument } from '../api/types';
+import type { Activity, Agent, AgentRun, CaseDetail, CourtState, Proposal, ReadDocument } from '../api/types';
 import { AGENTS, DECISIONS, inr, stepIndex, stepName, words } from '../format';
 import '../case.css';
 
@@ -84,10 +84,19 @@ function Clock({ since, speed = 1, max = Infinity }: { since: number; speed?: nu
 
 const ICONS: Record<State, string> = { waiting: '', working: '', done: 'M8 14.5l4 4 8-9', needs: 'M14 7v9M14 20v.5', blocked: 'M9 9l10 10M19 9L9 19', skipped: 'M9 14h10' };
 
-interface Props { c: CaseDetail; proposals: Proposal[]; activity: Activity | null; shown?: Proposal; onShow: (proposalId: string) => void }
+interface Props { court?: CourtState['court']; c: CaseDetail; proposals: Proposal[]; activity: Activity | null; shown?: Proposal; onShow: (proposalId: string) => void }
+
+/** What the Ask box says about the court. Null when nobody asked for it, or the answer was no. */
+function courtStatus(court: CourtState['court'] | undefined) {
+  if (court?.state !== 'asked' && court?.state !== 'sending' && court?.state !== 'sent') return null;
+  const yes = court.approved.map((a) => `${a.name} (${a.role})`).join(' and ');
+  if (court.state === 'sent') return { sent: true, label: 'Escalated to court', line: 'This case has been escalated to the court', text: `This case has been escalated to the court. Approved by ${yes}` };
+  const text = `${yes ? `${yes} approved. ` : ''}${court.waits_for.length ? `It still needs approval from ${court.waits_for.join(' and ')}` : 'The court notice is being sent'}`;
+  return { sent: false, label: 'Waiting for court approval', line: 'Waiting for approval to go to court', text };
+}
 
 /** The six agents as one connected line. `activity` is null when the API does not have it: then only stage and suggestions are used. */
-export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
+export function AgentView({ c, court, proposals, activity, shown, onShow }: Props) {
   // Replay changes only what is drawn here. step is the recorded run being played; step === runs.length means it has ended.
   // It belongs to the state it was started in, so it ends when a suggestion arrives or a person decides.
   const key = proposals.map((p) => p.id + p.status).join();
@@ -110,7 +119,8 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
 
   const at = stepIndex(c.stage);
   const sent = c.demands.some((d) => d.sent_at);
-  const cells = ORDER.map((agent, i) => {
+  const atCourt = courtStatus(court);
+  const cells: { agent: Agent; state: State; run?: AgentRun; p?: Proposal; text: string; label?: string }[] = ORDER.map((agent, i) => {
     if (playing) {
       const run = runs.slice(0, replay!.step).findLast((r) => r.agent === agent);
       const p = proposals.find((x) => x.id === run?.proposal_id);
@@ -120,6 +130,7 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
     const p = proposals.findLast((x) => x.agent === agent);
     const run = runs.findLast((r) => r.agent === agent);
     if (live?.agent === agent) return { agent, state: 'working' as State, run, p, text: JOBS[agent] };
+    if (agent === 'negotiation' && atCourt && (atCourt.sent || p?.status !== 'pending')) return { agent, state: atCourt.sent ? 'done' : 'waiting', run, p, text: atCourt.text, label: atCourt.label };
     const answer = agent === 'negotiation' && c.stage === 'negotiate' && p?.status !== 'pending' && sent; // Waiting for the other side.
     const state: State = p?.output.status === 'blocked' && at <= i ? 'blocked' : p?.status === 'pending' ? 'needs'
       : answer || (p?.status === 'rejected' && at === i) ? 'waiting' : p || i < at ? 'done' : at === -1 ? 'skipped' : 'waiting';
@@ -137,6 +148,7 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
     : ended ? ['The replay has ended', `Recorded times: ${runs.map((r) => `${AGENTS[r.agent]} ${took(r)}`).join(', ')}.`]
       : live ? [`${AGENTS[live.agent]} is working now`, 'You can stay on this page. It updates by itself.']
         : needs ? [`${AGENTS[needs.agent]} is done. Now a person decides.`, needs.p?.decision_type ? `Next: ${DECISIONS[needs.p.decision_type].replace(/^./, (x) => x.toLowerCase())}` : '']
+          : c.stage === 'negotiate' && atCourt ? [atCourt.line, atCourt.sent ? 'The agents write no more letters. A payment is still checked.' : `${atCourt.text}.`]
           : blocked ? [`${AGENTS[blocked.agent]} needs help from a person`, blocked.agent === 'payment' ? 'Finance must look at the last payment. The agents start again when the other side replies or pays.' : 'Look at the reason below. You can try again there.']
             : c.stage === 'closed' ? ['This case is closed', c.recovered_minor ? `${inr(c.recovered_minor)} was recovered.` : '']
               : c.stage === 'stopped' ? ['This case has stopped', 'No agent will work on it.']
@@ -154,17 +166,17 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
         : runs.length > 0 && !live && <button className="btn" onClick={startReplay}>Replay</button>}
     </div>
     <ol className={`relay ${playing ? 'replaying' : ''}`} style={{ '--cols': ORDER.map((a) => (a === wide ? 'minmax(0,2.4fr)' : 'minmax(0,1fr)')).join(' ') } as CSSProperties}>
-      {cells.map(({ agent, state, run, p, text }, i) => {
+      {cells.map(({ agent, state, run, p, text, label = STATES[state] }, i) => {
         const working = state === 'working';
         const docs = working ? (playing ?? live)!.documents : [];
         const time = !working && run ? took(run) + (run.documents.length ? `, read ${count(run.documents)}` : '') : null;
         const from = p && state !== 'waiting' && p.output.status !== 'blocked' ? [...new Set(p.output.evidence.map((e) => `${words(types.get(e.document_id) ?? 'document')} ${e.document_id}`))].join(', ') : '';
         const isShown = !!p && p.id === shown?.id;
-        const found = p && !working && state !== 'waiting' ? p : undefined; // A replay shows it once the agent is done.
+        const found = p && !working && state !== 'waiting' && label === STATES[state] ? p : undefined; // A replay shows it once the agent is done.
         const inside = <>
           <span className="node" aria-hidden="true"><svg viewBox="0 0 28 28"><path d={ICONS[state]} /></svg></span>
           <span className="agent-name">{AGENTS[agent]}</span>
-          <span className="agent-state">{STATES[state]}{working && <span className="clock">{playing
+          <span className="agent-state">{label}{working && <span className="clock">{playing
             ? <Clock key={replay!.step} since={replay!.since} speed={Math.max(1, (Date.parse(playing.finished_at) - Date.parse(playing.started_at)) / (REPLAY_MS * 0.8))} max={Date.parse(playing.finished_at) - Date.parse(playing.started_at)} />
             : <Clock since={Date.parse(live!.started_at)} />}</span>}</span>
           <span className="agent-text">{text}</span>
@@ -175,7 +187,7 @@ export function AgentView({ c, proposals, activity, shown, onShow }: Props) {
           {time && !docs.length && <span className="agent-time">{time}</span>}
         </>;
         return <li key={agent} className={`agent ${state} ${wide === agent ? 'wide' : ''}`} aria-current={i === at ? 'step' : undefined}>
-          {p ? <button className="agent-box" aria-pressed={isShown} aria-label={`${AGENTS[agent]} agent, ${STATES[state].toLowerCase()}. ${text}.${from ? ` From ${from}.` : ''}${time ? ` ${time}.` : ''}`} onClick={() => { setReplay(null); onShow(p.id); }}>{inside}</button>
+          {p ? <button className="agent-box" aria-pressed={isShown} aria-label={`${AGENTS[agent]} agent, ${label.toLowerCase()}. ${text}.${from ? ` From ${from}.` : ''}${time ? ` ${time}.` : ''}`} onClick={() => { setReplay(null); onShow(p.id); }}>{inside}</button>
             : <div className="agent-box">{inside}</div>}</li>;
       })}</ol>
     {prepared && <p className="muted small agents-note">Sample answers, prepared in advance. {byModel ? `Only the Ask agent’s answers to the other side were written now, by the AI model ${byModel}.` : 'No AI model wrote them.'}</p>}

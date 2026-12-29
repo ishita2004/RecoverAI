@@ -28,7 +28,7 @@ ACTION_TYPES = frozenset({"send_demand", "send_reminder", "send_reply", "update_
 ALLOWED_DECISIONS: dict[str, frozenset[str]] = {
     "send_demand": frozenset({"demand_issue"}),
     "send_reminder": frozenset({"demand_issue"}),
-    "send_reply": frozenset({"reply_issue", "settlement"}),
+    "send_reply": frozenset({"reply_issue", "settlement", "legal_action"}),  # legal_action: the court notice, with both approvals
     "post_payment": frozenset({"payment_mismatch"}),
     "update_claim": frozenset(),
 }

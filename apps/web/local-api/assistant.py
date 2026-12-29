@@ -177,6 +177,9 @@ def _case_cards(c: dict[str, Any], users: dict[str, Any]) -> list[dict[str, Any]
         add("fault", f"{cid}: a person confirmed that {who} carries {case['third_party_fault_pct']}% of the fault.", f"Case {cid}, fault")
     elif c["fault_idea"] is not None:
         add("fault", f"{cid}: the Prove agent suggests that {who} carries {c['fault_idea']}% of the fault. No person has confirmed it yet.", f"Case {cid}, Prove agent")
+    if (limit := c["insights"].get("fault_limit")):
+        was = limit["lowered"]
+        add("fault", f"{cid}: with a confidence of {limit['score']} of 100, the AI may suggest {limit['pct']}% fault at most." + (f" It first said {was['said_pct']}%, so that was lowered to {was['pct']}%." if was else ""), f"Case {cid}, insights", "insights")
     if (score := c["insights"]["confidence"]):
         add("score", f"{cid} has a confidence score of {score['score']} of 100, which is {score['level']}. {score['summary']}", f"Case {cid}, insights", "insights")
         for k in score["checks"]:

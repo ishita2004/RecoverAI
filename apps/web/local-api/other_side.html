@@ -40,6 +40,7 @@
       <div id="over"><h2>This case is finished</h2><p class="muted" id="over-text"></p></div>
       <div id="open">
         <div class="tabs" role="tablist"><button role="tab" data-tab="reply">Reply</button><button role="tab" data-tab="offer">Offer less</button><button role="tab" data-tab="pay">Pay</button></div>
+        <p class="notice" id="court" hidden>This matter is in court. You can write to them, or pay the open amount.</p>
         <p class="notice" id="wait" hidden>They are answering your last letter. It appears here when a person at RecoverAI approves it. You can still pay.</p>
         <form data-for="reply"><label for="text">Your letter</label><textarea id="text" rows="6">We do not agree that our driver was at fault.</textarea>
           <div class="quick" aria-label="Ready sentences"><button type="button">We do not agree that our driver was at fault.</button><button type="button">Please send us the police report.</button><button type="button">We agree and will pay soon.</button></div>
@@ -59,7 +60,7 @@ const $ = (i) => document.getElementById(i);
 const make = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
 const inr = (minor) => '₹' + (minor / 100).toLocaleString('en-IN', { minimumFractionDigits: minor % 100 ? 2 : 0 });
 const when = (t) => new Date(t).toLocaleString('en-GB', { timeZone: 'UTC', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' UTC';
-const KIND = { send_demand: 'Demand letter', send_reply: 'Their answer', send_reminder: 'Reminder', reply: 'Your reply', offer: 'Your offer', payment: 'Your payment' };
+const KIND = { send_demand: 'Demand letter', send_reply: 'Their answer', send_reminder: 'Reminder', court_notice: 'Court notice', reply: 'Your reply', offer: 'Your offer', payment: 'Your payment' };
 const words = (t) => { const w = t.replace(/_/g, ' '); return w[0].toUpperCase() + w.slice(1); };
 const STATE = { yours: ['Your turn', 'wait'], theirs: ['Waiting for them', ''], done: ['Finished', 'good'] };
 let cases = [], shown = '', chosen = decodeURIComponent(location.hash.slice(1)), tab = 'reply', seen = null;
@@ -97,6 +98,7 @@ function draw() {
   $('open').hidden = c.state === 'done'; $('over').hidden = c.state !== 'done';
   $('over-text').textContent = c.paid_minor ? 'You paid ' + inr(c.paid_minor) + '. There is nothing left to do.' : 'RecoverAI closed this case. There is nothing left to do.';
   // One letter at a time: they answer first. A payment is always possible.
+  $('court').hidden = !c.court; document.querySelector('[data-tab=offer]').hidden = c.court; if (c.court && tab === 'offer') tab = 'reply';
   $('wait').hidden = !c.answering; document.querySelectorAll('[data-for=reply] .btn, [data-for=offer] .btn').forEach((b) => { b.disabled = c.answering; });
   drawTab();
 }
@@ -122,7 +124,7 @@ function paise(id) {
   return Number(m[1] + (m[2] ?? '00'));
 }
 const SEND = {
-  reply: () => ($('text').value.trim() ? send('reply', { text: $('text').value }, 'Reply sent. The Ask agent is writing an answer to it.') : say('Write something first.', 'error')),
+  reply: () => ($('text').value.trim() ? send('reply', { text: $('text').value }, current().court ? 'Reply sent. It is kept for their legal team.' : 'Reply sent. The Ask agent is writing an answer to it.') : say('Write something first.', 'error')),
   offer: () => { const a = paise('offer'); if (a) send('offer', { text: 'To end this matter we offer Rs ' + inr(a).slice(1) + '.', amount_minor: a }, 'Offer sent. The Ask agent is writing an answer.'); },
   pay: () => { const a = paise('amount'); if (a) send('payment', { bank_reference: 'DEMO-' + Date.now(), amount_minor: a }, 'Payment sent. The Collect agent is checking it.'); },
 };

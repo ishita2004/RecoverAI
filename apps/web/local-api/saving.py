@@ -30,7 +30,7 @@ log = logging.getLogger("recoverai.saving")
 FORMAT = 1
 # Temporal's own file is very slow without this. Safe when the app is closed or stops suddenly.
 FAST_FILE = ["--sqlite-pragma", "journal_mode=WAL", "--sqlite-pragma", "synchronous=NORMAL"]
-PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done", "opened", "warnings", "read", "seals", "removed", "edits", "earlier", "online")  # kept as they are
+PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done", "opened", "warnings", "read", "seals", "removed", "edits", "earlier", "online", "courts", "access")  # kept as they are
 NO_SAMPLES = "no-samples"  # a file with this name in the data folder
 SETS = ("counted", "started")
 

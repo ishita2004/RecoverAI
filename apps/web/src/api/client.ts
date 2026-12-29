@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, AdminPerson, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
 const API_URL: string = import.meta.env.VITE_API_URL ?? '';
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
@@ -31,7 +31,10 @@ async function send(path: string, init: RequestInit = {}): Promise<Response> {
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    throw new ApiError(res.status, body?.error?.code ?? 'unknown', body?.error?.message ?? `The API returned status ${res.status}.`);
+    const problem = new ApiError(res.status, body?.error?.code ?? 'unknown', body?.error?.message ?? `The API returned status ${res.status}.`);
+    // The sign-in has ended, for example after eight hours. App.tsx then shows the sign-in page.
+    if (res.status === 401 && token && path !== '/me' && !path.startsWith('/login') && token === getToken()) { setToken(null); window.dispatchEvent(new CustomEvent('signed-out', { detail: problem.message })); }
+    throw problem;
   }
   return res;
 }
@@ -96,6 +99,9 @@ export const api = {
   chooseOffer: (c: string, offer: string, reason: string) => post<object>(`/cases/${id(c)}/offers/${id(offer)}/choose`, { reason }),
   addInjury: (c: string, paid_minor: number) => post<Extras>(`/cases/${id(c)}/injury`, { paid_minor }),
   decideInjury: (c: string, decision: 'follow_up' | 'leave_out', reason: string) => post<Extras>(`/cases/${id(c)}/injury/decision`, { decision, reason }),
+  court: (c: string) => optional(get<CourtState>(`/cases/${id(c)}/court`)),
+  askCourt: (c: string, reason: string) => post<CourtState>(`/cases/${id(c)}/court`, { reason }),
+  changeAccess: (u: string, body: { action: 'removed' | 'back'; key: string; reason: string }) => post<AdminPerson>(`/admin/people/${id(u)}/access`, body),
   finder: () => optional(get<FinderOverview>('/finder')),
   finderClaims: (start: number, count: number) => get<FinderPage>(`/finder/claims?start=${start}&count=${count}`),
   openOldClaim: (claim: string) => post<Case>(`/finder/${id(claim)}/open`, {}),
@@ -104,8 +110,12 @@ export const api = {
   checkHistory: () => optional(get<HistoryCheck>('/history/check')),
   cheatTarget: () => optional(get<CheatTarget>('/cheat')),
   cheat: (trick: Trick, body: CheatTry) => post<CheatResult>(`/cheat/${trick}`, body),
-  loginMode: async () => (await optional(get<{ mode: 'password' | 'choose' }>('/login')))?.mode ?? 'choose',
+  /** `removed`: people without access, who are not shown on the sign-in page. */
+  loginMode: async () => { const m = await optional(get<{ mode: 'password' | 'choose' | 'code'; removed?: string[] }>('/login')); return { mode: m?.mode ?? 'choose', removed: m?.removed ?? [] }; },
   signIn: async (email: string, password: string) => (await post<{ token: string }>('/login', { email, password })).token,
+  /** Sends a 6-digit code to the mailbox. The ticket belongs to this browser and is worth nothing without the code. */
+  sendCode: (user_id: string) => post<CodeSent>('/login/code', { user_id }),
+  checkCode: async (ticket: string, code: string) => (await post<{ token: string }>('/login/code/check', { ticket, code })).token,
   signOut: () => send('/logout', { method: 'POST' }),
   admin: () => optional(get<AdminOverview>('/admin/overview')),
   assistant: (c?: string) => optional(get<AssistantHello>(`/assistant${c ? `?case_id=${id(c)}` : ''}`)),

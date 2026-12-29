@@ -18,7 +18,7 @@ export const stepName = (s: Stage) => (s === 'closed' ? 'Closed' : s === 'stoppe
 export const AGENTS: Record<Agent, string> = { detection: 'Find', eligibility: 'Check', liability: 'Prove', valuation: 'Value', negotiation: 'Ask', payment: 'Collect' };
 export const DECISIONS: Record<DecisionType, string> = {
   eligibility_unclear: 'Can we recover?', fault_split: 'Confirm the fault split', write_off: 'Confirm the write-off', demand_issue: 'Approve the demand letter',
-  reply_issue: 'Approve the reply', settlement: 'Approve the settlement', legal_action: 'Approve legal action', payment_mismatch: 'Check the payment',
+  reply_issue: 'Approve the reply', settlement: 'Approve the settlement', legal_action: 'Take this case to court', payment_mismatch: 'Check the payment',
 };
 export const words = (s: string) => { const t = s.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];

@@ -53,7 +53,7 @@ def _load_settings(*names: str) -> None:
                 os.environ.setdefault(key, value.strip().strip("\"'"))
 
 
-_load_settings("MODEL_", "LOGIN_MODE")
+_load_settings("MODEL_")
 os.environ["REAL_AGENTS"] = "detection,eligibility,liability,valuation,negotiation,payment"
 
 import httpx  # noqa: E402
@@ -83,6 +83,7 @@ import assistant  # noqa: E402
 import backup  # noqa: E402
 import cautions  # noqa: E402
 import cheat  # noqa: E402
+import court  # noqa: E402
 import database  # noqa: E402
 import before_send  # noqa: E402
 import before_send_cases  # noqa: E402
@@ -94,9 +95,11 @@ import history  # noqa: E402
 import insights  # noqa: E402
 import letters  # noqa: E402
 import login  # noqa: E402
+import mail_code  # noqa: E402
 import next_step  # noqa: E402
 import notices  # noqa: E402
 import paper_edits  # noqa: E402
+import people  # noqa: E402
 import remote  # noqa: E402
 import replay  # noqa: E402
 import reporting  # noqa: E402
@@ -120,7 +123,7 @@ SAMPLE_WAIT_SECONDS = 20.0  # a sample case that takes longer to prepare is left
 DATA_DIR: Path | None = None  # set only when this file is started as a program, so tests never touch saved cases
 EVENT_LOOP = "windows_loop:SteadyLoop" if sys.platform == "win32" else "auto"
 WEB_URL = os.environ.get("WEB_URL", "http://localhost:5173")
-PASSWORD_LOGIN = os.environ.get("LOGIN_MODE") == "password"
+LOGIN = "choose"  # choose, password or code. Set only when this file is started as a program, so a test never sends an email
 log = logging.getLogger("recoverai.local_api")
 
 # The business has not decided the authority limits. These are testing values, only used for a settlement.
@@ -230,10 +233,26 @@ async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, An
             letter = output["proposal"]
             letter["letter_text"] = letters.tidy(letter["letter_text"])
             letter["attachment_ids"] = sorted({*letter["attachment_ids"], *letters.named_papers(letter["letter_text"], case_file)})
-        return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else output
+        return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else _limit_fault(case_id, output, run) if agent == "liability" else output
     finally:  # also when the agent fails or is stopped
         X.running.pop(case_id, None)
         guard.write("agent", case_id=case_id, agent=agent, seconds=round(time.perf_counter() - begin, 1))
+
+
+def _limit_fault(case_id: str, output: dict[str, Any], run: dict[str, Any]) -> dict[str, Any]:
+    """The share the Prove agent may suggest depends on the confidence in the papers, its own sources included."""
+    new = {"id": "new", "agent": "liability", "decision_type": "fault_split", "status": "pending", "output": output}
+    limit = _score_case(case_id, new)["fault_limit"]
+    limited = insights.limit_fault(output, limit)
+    if limited is not output:
+        run["lowered"] = {"said_pct": output["proposal"]["third_party_fault_pct"], "pct": limit["pct"], "score": limit["score"], "level": limit["level"]}
+    return limited
+
+
+def _score_case(case_id: str, *more: dict[str, Any]) -> dict[str, Any]:
+    f = STORE.case_file(case_id)
+    lowered = {r["proposal_id"]: r["lowered"] for r in X.runs.get(case_id, []) if r.get("lowered")}
+    return insights.build(f, [_proposal_row(p) for p in f["proposals"]] + list(more), date.today(), _cautions(case_id), lowered)
 
 
 def _offer(case_id: str, *statuses: str) -> dict[str, Any] | None:
@@ -269,6 +288,8 @@ class Extra:
         self.edits: dict[str, list[dict[str, Any]]] = {}  # case_id -> changes to its papers (paper_edits.py)
         self.earlier: dict[str, dict[str, list[Any]]] = {}  # case_id -> suggestions and runs from before the agents started again
         self.online: dict[str, str] = {}                  # document_id -> the name of its copy in Azure (blobs.py)
+        self.courts: dict[str, dict[str, Any]] = {}       # case_id -> the newest wish to go to court (court.py)
+        self.access: list[dict[str, Any]] = []            # who lost or got back the access, oldest first (people.py)
         self.seals: list[str] = []                        # one for each record of the history (history.py)
         self.ready = False                                # True once the times of the sample cases are final
         self.done: dict[str, list[Any]] = {}              # workflow -> its last finished step and the answer
@@ -327,7 +348,7 @@ def _save_full_proposal(case_id: str, agent: str, decision_type: str | None, out
     X.outputs[pid] = copy.deepcopy(output)
     if run := _current_run.get():
         X.runs.setdefault(case_id, []).append({"agent": agent, "proposal_id": pid, "status": output["status"], "started_at": run["started_at"],
-                                               "finished_at": datetime.now(UTC).isoformat(), "documents": run["documents"], "about": run.get("about")})
+                                               "finished_at": datetime.now(UTC).isoformat(), "documents": run["documents"], "about": run.get("about"), **({"lowered": run["lowered"]} if run.get("lowered") else {})})
     proposal = output["proposal"]
     case_file = STORE._cases[case_id]
     if agent == "payment" and proposal:
@@ -467,7 +488,9 @@ async def _prepare_sample(s: sample_cases.Sample) -> None:
     for step in s.steps:
         if step.action == "approve":
             event = await _newest_event(s.id, _asks_for(step.decision_type))
-            await record_decision(event["details"]["proposal_id"], DecisionRequest(decision="approve", reason=step.text, changed_output=None),
+            pid = event["details"]["proposal_id"]
+            changed = None if step.fault is None else {**STORE.proposal(pid)["output"], "third_party_fault_pct": step.fault}
+            await record_decision(pid, DecisionRequest(decision="change" if changed else "approve", reason=step.text, changed_output=changed),
                                   USERS[DECIDES.get(step.decision_type, "U-1")])
         else:
             await _newest_event(s.id, _other_sides_turn)
@@ -578,6 +601,8 @@ async def lifespan(_: FastAPI):
             _save()
             if SAMPLE_CASE_ID in STORE._cases and SAMPLE_CASE_ID not in X.started:
                 await _start_workflow(SAMPLE_CASE_ID)
+            for case_id in [c for c, x in X.courts.items() if x["state"] == "sending"]:  # the app stopped in that moment
+                await _send_court_notice(case_id)
             for case_id in waiting:
                 X.starting[case_id] = asyncio.create_task(_start_after_wait(case_id))
             X.blobs = blobs.Blobs() if disk and blobs.on() else None
@@ -616,7 +641,7 @@ app.add_middleware(SaveChanges)
 def _who(authorization: str) -> str | None:
     """The person behind a request, only for the limits and the log. `signed_in` decides what they may do."""
     token = authorization.removeprefix("Bearer ")
-    user_id = login.user_of(token) if PASSWORD_LOGIN else token.removeprefix("mock-")
+    user_id = login.user_of(token) if LOGIN != "choose" else token.removeprefix("mock-")
     return user_id if user_id in USERS else None
 
 
@@ -666,14 +691,22 @@ def _role_may(role: str, method: str, route: str) -> bool:
 
 
 async def signed_in(request: Request, authorization: str = Header("")) -> User:
-    """Mock login: the token is 'mock-<user id>', and anyone on this computer can use it. With LOGIN_MODE=password only real tokens work."""
+    """Mock login: the token is 'mock-<user id>', and anyone on this computer can use it. With a password or a code by Gmail only real tokens work."""
     token = authorization.removeprefix("Bearer ")
-    user = USERS.get(login.user_of(token) or "") if PASSWORD_LOGIN else USERS.get(token.removeprefix("mock-")) if token.startswith("mock-") else None
+    user = USERS.get(login.user_of(token) or "") if LOGIN != "choose" else USERS.get(token.removeprefix("mock-")) if token.startswith("mock-") else None
     if user is None or not authorization.startswith("Bearer "):
         raise ApiError(401, "not_signed_in", "Please sign in again.")
+    if user.id in people.removed(X.access):
+        raise ApiError(401, "removed", "The admin has removed your access.")
     if not _role_may(user.role, request.method, request.scope["route"].path):
         raise ApiError(403, "not_allowed", f"This is not part of the work of your role ({user.role}). Nothing was changed.")
     return user
+
+
+def _people() -> list[User]:
+    """Everybody who has access now. USERS also has the removed ones, because the history needs their names."""
+    gone = people.removed(X.access)
+    return [u for u in USERS.values() if u.id not in gone]
 
 
 def _z(time: str | None) -> str | None:
@@ -741,14 +774,14 @@ class SignIn(Strict):
 
 @app.get("/login")  # PROPOSED by role A, like the two below
 async def login_mode():
-    return {"mode": "password" if PASSWORD_LOGIN else "choose"}
+    return {"mode": LOGIN, "removed": [] if LOGIN == "password" else sorted(people.removed(X.access))}
 
 
 @app.post("/login", status_code=201)
 async def sign_in(body: SignIn):
-    if not PASSWORD_LOGIN:
+    if LOGIN != "password":
         raise ApiError(409, "conflict", "Password sign-in is off.")
-    user = next((u for u in USERS.values() if u.email == body.email.strip().lower()), None)
+    user = next((u for u in _people() if u.email == body.email.strip().lower()), None)
     try:
         token = await asyncio.to_thread(login.sign_in, body.email, body.password, user.id if user else None)
     except login.TooManyTries:
@@ -756,6 +789,55 @@ async def sign_in(body: SignIn):
     if not token:
         raise ApiError(401, "not_signed_in", "The email or the password is wrong.")
     return {"token": token}
+
+
+class CodeAsk(Strict):
+    user_id: str = Field(max_length=20)
+
+
+class CodeCheck(Strict):
+    ticket: str = Field(max_length=100)
+    code: str = Field(pattern=r"^\s*\d{3}\s?\d{3}\s*$")
+
+
+def _code_on() -> None:
+    if LOGIN != "code":
+        raise ApiError(409, "conflict", "Sign-in with a code is off.")
+
+
+@app.post("/login/code", status_code=201)
+async def send_code(body: CodeAsk):
+    """Authentication, step 1: a code goes to the mailbox. The browser gets only a ticket, which is worth nothing without the code."""
+    _code_on()
+    user = next((u for u in _people() if u.id == body.user_id), None)
+    if user is None:
+        raise ApiError(404, "not_found", "This person cannot sign in.")
+    try:
+        ticket, code = mail_code.new(user.id)
+        try:
+            await asyncio.to_thread(mail_code.send, user.name, user.role, code)
+        except mail_code.No:
+            mail_code.forget(ticket)
+            raise
+    except mail_code.No as e:
+        raise ApiError(e.status, e.code, e.message) from None
+    guard.write("code_sent", user=user.id)
+    return {"ticket": ticket, "sent_to": mail_code.masked(), "minutes": mail_code.CODE_SECONDS // 60, "again_seconds": mail_code.AGAIN_SECONDS}
+
+
+@app.post("/login/code/check", status_code=201)
+async def check_code(body: CodeCheck):
+    """Authentication, step 2: the right code gives a token. What this person may do is still decided by the role."""
+    _code_on()
+    try:
+        user_id = mail_code.check(body.ticket, re.sub(r"\s", "", body.code))
+    except mail_code.No as e:
+        guard.write("code_refused", why=e.code)
+        raise ApiError(e.status, e.code, e.message) from None
+    if user_id not in {u.id for u in _people()}:  # removed in the meantime
+        raise ApiError(401, "removed", "The admin has removed your access.")
+    guard.write("signed_in", user=user_id)
+    return {"token": login.give_token(user_id)}
 
 
 @app.post("/logout", status_code=204)
@@ -846,8 +928,8 @@ async def activity(case_id: str, _: User = Depends(signed_in)):
     _case_file(case_id)
     running = X.running.get(case_id)
     return {"running": {**running, "started_at": _z(running["started_at"])} if running else None,
-            "runs": [{**{k: v for k, v in r.items() if k != "about"}, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])],
-            "earlier": [_proposal_row(STORE.proposal(p)) for p in X.earlier.get(case_id, {}).get("proposals", [])]}
+            "runs": [{**{k: v for k, v in r.items() if k not in ("about", "lowered")}, "started_at": _z(r["started_at"]), "finished_at": _z(r["finished_at"])} for r in X.runs.get(case_id, [])],
+            "earlier": [_proposal_row(STORE.proposal(p)) for p in [*X.earlier.get(case_id, {}).get("proposals", []), *(p["id"] for p in STORE._proposals.values() if p["case_id"] == case_id and p["decision_type"] == "legal_action")]]}
 
 
 def _reply_words(case_id: str) -> str | None:
@@ -858,10 +940,26 @@ def _reply_words(case_id: str) -> str | None:
     return next((" ".join(q["text"] for q in d["pages"]).strip() for d in case_file["documents"] if d["id"] == letter), None)
 
 
+def _court(case_id: str) -> dict[str, Any] | None:
+    """The newest wish to go to court, and whose approval is still missing."""
+    if not (c := X.courts.get(case_id)):
+        return None
+    yes = court.approved_by(X.records.approvals_for_proposal(c["proposal_id"]), USERS)
+    return {**c, "approved": yes, "waits_for": [r for r in court.NEEDS if r not in yes] if c["state"] == "asked" else []}
+
+
+def _with_court(f: dict[str, Any]) -> dict[str, Any]:
+    """The waiting court decision beside the others. It is no suggestion of an agent, so the case itself does not have it in its list."""
+    c = _court(f["case"]["id"])
+    if c and c["state"] == "asked" and f["case"]["stage"] in OPEN_STAGES:
+        f["proposals"].append({**STORE.proposal(c["proposal_id"]), "roles": c["waits_for"]})
+    return f
+
+
 def _next_step(case_id: str, case_file: dict[str, Any], user: User) -> dict[str, Any] | None:
     if case_id in X.running or case_id in X.again:
         return None
-    return next_step.next_step(user, list(USERS.values()), case_file, X.outputs, [e for e in STORE.events if e["case_id"] == case_id], _offer(case_id, "open"), _reply_words(case_id))
+    return next_step.next_step(user, _people(), case_file, X.outputs, [e for e in STORE.events if e["case_id"] == case_id], _offer(case_id, "open"), _reply_words(case_id), _court(case_id))
 
 
 @app.get("/cases/{case_id}/next")
@@ -873,7 +971,7 @@ async def _notices(user: User) -> list[dict[str, Any]]:
     rows = []
     for c in list(STORE._cases):
         f = STORE.case_file(c)
-        small = {"case": {k: f["case"].get(k) for k in ("id", "owner_id", "stage", "recovered_minor")}, "proposals": [{k: p[k] for k in ("id", "status", "created_at")} for p in f["proposals"]]}
+        small = {"case": {k: f["case"].get(k) for k in ("id", "owner_id", "stage", "recovered_minor")}, "proposals": [{k: p[k] for k in ("id", "status", "created_at")} for p in _with_court(copy.deepcopy(f))["proposals"]]}
         rows.append({"file": small, "name": next((p["name"] for p in f["parties"] if p["role"] == "third_party"), None), "step": _next_step(c, f, user),
                      "limit": rule_inputs.compute(f)["limitation_date"] if f["case"]["stage"] in OPEN_STAGES else None, "closed_at": X.closed.get(c)})
     read, now = X.read.get(user.id, []), datetime.now(UTC)
@@ -900,7 +998,8 @@ async def notices_read(body: NoticesRead, user: User = Depends(signed_in)):
 
 
 async def _insights(case_id: str, user: User) -> dict[str, Any]:
-    return insights.build(_case_file(case_id), (await list_proposals(case_id, user))["items"], date.today(), _cautions(case_id))
+    _case_file(case_id)
+    return _score_case(case_id)
 
 
 @app.get("/cases/{case_id}/insights")
@@ -1199,8 +1298,12 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     p = _find_proposal(proposal_id)
     if p["status"] != "pending":
         raise ApiError(409, "conflict", "A decision was already recorded for this suggestion.")
+    if p["decision_type"] == "legal_action":
+        return await _decide_court(p, body, user)
     payload = p["output"]
     letter = p["agent"] == "negotiation" and body.decision != "reject"
+    if letter and X.courts.get(p["case_id"], {}).get("state") in ("sending", "sent"):
+        raise ApiError(409, "conflict", "This case is in court, so no other letter goes out. You can reject this one.")
     conflicts = X.outputs[proposal_id]["conflicts"]
     if not may_approve(user.role, user.authority_limit_minor, p["decision_type"], payload.get("amount_minor", 0)):
         raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot decide this. Nothing was changed.")
@@ -1216,6 +1319,10 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
         if not ok:
             raise ApiError(400, "invalid_request", "Only the fault share or the letter text can be changed.")
         payload = new
+    if p["decision_type"] == "fault_split" and body.decision != "reject" and not body.reason.strip():
+        limit = _score_case(p["case_id"])["fault_limit"]
+        if limit and payload["third_party_fault_pct"] > limit["pct"]:
+            raise ApiError(400, "invalid_request", f"The confidence is {limit['score']} of 100, which supports {limit['pct']}% at most. Write why you approve {payload['third_party_fault_pct']}%.")
     if letter and (wrong := [i for i in _letter_items(p, payload["letter_text"]) if i["level"] == "must"]):
         raise ApiError(400, "letter_not_ready", f"The letter is not ready. {wrong[0]['title']}" + (f": “{wrong[0]['quote']}”." if wrong[0]["quote"] else ".") + (f" And {len(wrong) - 1} more." if len(wrong) > 1 else ""))
 
@@ -1242,6 +1349,97 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
     STORE.add_event(case_id, user.id, "decision_recorded", {"proposal_id": proposal_id, "decision": body.decision, "reason": body.reason})
     await _signal(case_id, "decision_recorded", {"proposal_id": proposal_id, "approval_id": approval.id, "decision": body.decision})
     return {**approval.__dict__, "expires_at": _z(approval.expires_at.isoformat()), "created_at": _z(now.isoformat())}
+
+
+# ------------------------------------------------------------------ escalate to court (PROPOSED by role A)
+
+@app.get("/cases/{case_id}/court")
+async def court_state(case_id: str, user: User = Depends(signed_in)):
+    f, c = _case_file(case_id), _court(case_id)
+    why, view = court.why_not(f, c, case_id in X.running or case_id in X.again), None
+    if c:
+        view = {**{k: c[k] for k in ("state", "proposal_id", "reason", "waits_for", "problem")}, "asked_by": USERS[c["asked_by"]].name, "asked_at": _z(c["asked_at"]), "sent_at": _z(c["sent_at"]),
+                "approved": [{"name": USERS[a.approver_id].name, "role": role} for role, a in c["approved"].items()], "letter": STORE.proposal(c["proposal_id"])["output"]["letter_text"],
+                "people": [{"name": u.name, "role": u.role} for u in _people() if u.role in c["waits_for"]]}
+    return {"case_id": case_id, "court": view, "why_not": why, "letter": None if why else court.letter(f)["proposal"]["letter_text"]}
+
+
+class CourtAsk(Strict):
+    reason: str = Field("", max_length=500)
+
+
+@app.post("/cases/{case_id}/court", status_code=201)
+async def ask_for_court(case_id: str, body: CourtAsk, user: User = Depends(signed_in)):
+    """Asks to go to court. Nothing is sent yet. When a manager asks, that is already the approval of a manager."""
+    f = _case_file(case_id)
+    if user.role not in ("specialist", "manager"):
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
+    if why := court.why_not(f, X.courts.get(case_id), case_id in X.running or case_id in X.again):
+        raise ApiError(409, "conflict", why)
+    output, pid, now = court.letter(f), STORE._next("P"), datetime.now(UTC)
+    if wrong := [i for i in letters.check(output["proposal"]["letter_text"], kind="reply", amount_minor=output["proposal"]["amount_minor"], fault_pct=f["case"]["third_party_fault_pct"],
+                                          documents=f["documents"], attached=[]) if i["level"] == "must"]:
+        raise ApiError(409, "letter_not_ready", f"The notice is not ready. {wrong[0]['title']}.")
+    STORE._proposals[pid] = {"id": pid, "case_id": case_id, "agent": "negotiation", "decision_type": "legal_action", "output": copy.deepcopy(output["proposal"]), "versions": output["versions"],
+                             "evidence": [], "status": "pending", "created_at": now.isoformat()}
+    X.outputs[pid] = output
+    X.records.proposals[pid] = Proposal(pid, case_id, "negotiation", "legal_action", copy.deepcopy(output["proposal"]), "pending")
+    X.courts[case_id] = {"state": "asked", "proposal_id": pid, "asked_by": user.id, "asked_at": now.isoformat(), "reason": body.reason.strip(), "sent_at": None, "problem": None}
+    STORE.add_event(case_id, user.id, "court_asked", {"proposal_id": pid, "reason": body.reason.strip()})
+    if user.role == "manager":
+        await _decide_court(STORE.proposal(pid), DecisionRequest(decision="approve", reason=body.reason.strip(), changed_output=None), user)
+    return await court_state(case_id, user)
+
+
+async def _decide_court(p: dict[str, Any], body: DecisionRequest, user: User) -> dict[str, Any]:
+    """Legal and a manager must both say yes. The last yes sends the notice; one no ends it."""
+    case_id, payload, now = p["case_id"], p["output"], datetime.now(UTC)
+    c, f = _court(case_id), _case_file(case_id)
+    if not may_approve(user.role, user.authority_limit_minor, "legal_action", payload["amount_minor"]):
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot decide this. Nothing was changed.")
+    if body.decision == "change":
+        raise ApiError(400, "invalid_request", "The court notice is a fixed text and cannot be changed.")
+    if body.decision == "reject" and not body.reason.strip():
+        raise ApiError(400, "invalid_request", "Write why this case should not go to court.")
+    if body.decision == "approve":
+        if user.role not in c["waits_for"]:
+            raise ApiError(409, "conflict", f"The approval for {user.role} is already there. It now waits for {' and '.join(c['waits_for'])}.")
+        if why := court.why_not(f, None, case_id in X.running or case_id in X.again):
+            raise ApiError(409, "conflict", why)
+        if f["case"]["recoverable_minor"] != payload["amount_minor"]:
+            raise ApiError(409, "conflict", "The open amount has changed since this was asked. Reject it, then escalate again with the new amount.")
+    # No `await` from here until everything is stored, so two clicks cannot both be the last one.
+    approval = Approval(STORE._next("A"), p["id"], user.id, body.decision, body.reason, payload_hash(payload), now + timedelta(days=APPROVAL_DAYS))
+    X.records.approvals[approval.id] = approval
+    STORE.add_event(case_id, user.id, "decision_recorded", {"proposal_id": p["id"], "decision": body.decision, "reason": body.reason})
+    last = body.decision == "approve" and not _court(case_id)["waits_for"]
+    if last or body.decision == "reject":
+        STORE._proposals[p["id"]]["status"] = X.records.proposals[p["id"]].status = "approved" if last else "rejected"
+        X.courts[case_id].update(state="sending" if last else "rejected", problem=None if last else body.reason.strip(), approval_id=approval.id)
+    if last:  # a letter that still waits must not go out beside the court notice
+        waiting = next((x for x in f["proposals"] if x["status"] == "pending" and x["agent"] == "negotiation"), None)
+        signal = _withdraw(waiting, user, "The case goes to court, so this letter is not sent.") if waiting else None
+        if offer := _offer(case_id, "chosen"):
+            offer["status"] = "open"
+        await _send_court_notice(case_id)
+        if signal:
+            await _signal(case_id, "decision_recorded", signal)
+    _save()
+    return {**approval.__dict__, "expires_at": _z(approval.expires_at.isoformat()), "created_at": _z(now.isoformat())}
+
+
+async def _send_court_notice(case_id: str) -> None:
+    """Through the connectors, which check both approvals again. The same notice is never sent twice."""
+    c = X.courts[case_id]
+    _save()  # after a sudden stop, the next start sends it
+    try:
+        async with httpx.AsyncClient(base_url=settings.CONNECTORS_URL, timeout=30, transport=activities.CONNECTORS_TRANSPORT) as client:
+            answer = (await client.post("/actions", json={"approval_id": c["approval_id"], "action_type": "send_reply", "unique_key": f"send_reply:{c['approval_id']}", "payload": STORE.proposal(c["proposal_id"])["output"]})).json()
+    except (httpx.HTTPError, ValueError) as e:
+        answer = {"status": "failed", "reason": type(e).__name__}
+    sent = answer.get("status") == "sent"
+    c.update(state="sent" if sent else "failed", sent_at=datetime.now(UTC).isoformat() if sent else None, problem=None if sent else "The notice could not be sent. Escalate again to try once more.")
+    STORE.add_event(case_id, "worker", "court_notice", {"proposal_id": c["proposal_id"], "status": answer.get("status", "failed"), "reason": answer.get("reason")})
 
 
 # ------------------------------------------------------------------ the letter check and a new try (PROPOSED by role A)
@@ -1339,6 +1537,8 @@ async def try_again(case_id: str, body: TryAgain, user: User = Depends(signed_in
     """Wakes a case that waits because an agent was blocked or a person said no. `plain` makes the letter from approved facts, without AI."""
     case_file = _case_file(case_id)
     case, p = case_file["case"], next(iter(reversed(case_file["proposals"])), None)
+    if p and p["agent"] == "negotiation" and X.courts.get(case_id, {}).get("state") in ("sending", "sent"):
+        raise ApiError(409, "conflict", "This case is in court, so the Ask agent writes no more letters.")
     if user.role not in ("specialist", "manager", "legal", "finance"):
         raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
     if case_id in X.running or time.monotonic() - X.again.get(case_id, {}).get("at", -60) < 20:
@@ -1384,7 +1584,7 @@ def _last_months(count: int) -> list[str]:
 @app.get("/metrics/portfolio")
 async def metrics(_: User = Depends(signed_in)):
     # Q-O2 is open. These names are role A's proposal, see src/api/types.ts.
-    files = [STORE.case_file(c) for c in list(STORE._cases)]
+    files = [_with_court(STORE.case_file(c)) for c in list(STORE._cases)]
     cases = [f["case"] for f in files]
     is_open = [c for c in cases if c["stage"] in OPEN_STAGES]
     left = lambda rows: sum(c["recoverable_minor"] or 0 for c in rows)  # noqa: E731
@@ -1453,7 +1653,10 @@ def _waiting_for_other_side(case_id: str) -> None:
 async def receive_reply(body: ReplyIn):
     _waiting_for_other_side(body.case_id)
     row = _add_document(body.case_id, body.text.encode(), "text/plain", "letter", "other_side")
-    await _signal(body.case_id, "reply_received", {"document_id": row["id"]})
+    if X.courts.get(body.case_id, {}).get("state") == "sent":  # kept for legal. The Ask agent does not answer any more.
+        _save()
+    else:
+        await _signal(body.case_id, "reply_received", {"document_id": row["id"]})
     return {"document_id": row["id"]}
 
 
@@ -1476,6 +1679,8 @@ async def receive_offer(body: OfferIn) -> dict[str, Any]:
     """The other side offers less than we ask. The offer is a letter too, so the Ask agent first drafts the usual answer to it."""
     _waiting_for_other_side(body.case_id)
     case_file = STORE._cases[body.case_id]
+    if X.courts.get(body.case_id, {}).get("state") in ("sending", "sent"):
+        raise ApiError(409, "conflict", "This matter is in court, so it cannot be settled here. You can write to us, or pay the open amount.")
     if body.case_id in X.deals or _offer(body.case_id, "chosen"):
         raise ApiError(409, "conflict", "A settlement is already agreed, or waits for approval.")
     if body.amount_minor >= (case_file["case"]["recoverable_minor"] or 0):
@@ -1492,7 +1697,7 @@ async def receive_offer(body: OfferIn) -> dict[str, Any]:
 
 
 def _with_limit(amount_minor: int) -> list[str]:
-    return [f"{u.name}, {u.role}" for u in USERS.values() if may_approve(u.role, u.authority_limit_minor, "settlement", amount_minor)]
+    return [f"{u.name}, {u.role}" for u in _people() if may_approve(u.role, u.authority_limit_minor, "settlement", amount_minor)]
 
 
 @app.get("/cases/{case_id}/extras")
@@ -1615,7 +1820,7 @@ def _still_open(case_file: dict[str, Any]) -> int:
 
 
 def _sent_letters() -> list[dict[str, Any]]:
-    return [{"case_id": _letter_case(m), "type": m["action_type"], "text": m["payload"]["letter_text"], "attached": m["payload"]["attachment_ids"],
+    return [{"case_id": _letter_case(m), "type": "court_notice" if _letter_decision(m) == "legal_action" else m["action_type"], "text": m["payload"]["letter_text"], "attached": m["payload"]["attachment_ids"],
              "amount_minor": m["payload"]["amount_minor"], "received_at": _z(m["received_at"])} for m in X.systems.mailbox.received]
 
 
@@ -1638,12 +1843,17 @@ def _other_sides_view(case_id: str) -> dict[str, Any]:
     case_file, talk = STORE.case_file(case_id), _talk(case_id)
     case, party = case_file["case"], next((p for p in case_file["parties"] if p["role"] == "third_party"), {})
     last = next((m for m in reversed(talk) if m["kind"] != "payment"), None)
-    just_wrote = bool(last and last["document_id"]) and (datetime.now(UTC) - datetime.fromisoformat(last["at"])).total_seconds() < 10 \
+    in_court = X.courts.get(case_id, {}).get("state") == "sent"
+    just_wrote = not in_court and bool(last and last["document_id"]) and (datetime.now(UTC) - datetime.fromisoformat(last["at"])).total_seconds() < 10 \
         and not any(r.get("about") == last["document_id"] for r in X.runs.get(case_id, []))  # the agent starts a moment after the letter arrives
     answering = just_wrote or case_id in X.running or case_id in X.again or any(p["status"] == "pending" and p["agent"] == "negotiation" for p in case_file["proposals"])
     state = "done" if case["stage"] in ("closed", "stopped") else "theirs" if talk[-1]["from"] == "us" else "yours"
-    return {"case_id": case_id, "name": party.get("name") or "The other side", "insurer": party.get("insurer"), "state": state, "answering": answering,
+    return {"case_id": case_id, "name": party.get("name") or "The other side", "insurer": party.get("insurer"), "state": state, "answering": answering, "court": in_court,
             "open_minor": max(_still_open(case_file), 0), "paid_minor": case["recovered_minor"] or 0, "talk": talk}
+
+
+def _letter_decision(message: dict[str, Any]) -> str:
+    return X.records.proposals[X.records.approvals[message["unique_key"].split(":")[1]].proposal_id].decision_type
 
 
 def _letter_case(message: dict[str, Any]) -> str:
@@ -1721,11 +1931,11 @@ async def demo_payment(body: PaymentIn):
 @app.get("/my-day")
 async def my_day(user: User = Depends(signed_in)):
     """What needs this person now. Role D's rule says who may decide."""
-    files = {c: STORE.case_file(c) for c in list(STORE._cases)}
+    files = {c: _with_court(STORE.case_file(c)) for c in list(STORE._cases)}
     settled = {c for c, i in X.injuries.items() if i["decision"]}
     rows = [{"file": f, "limit": rule_inputs.compute(f)["limitation_date"], "cautions": [x for x in _cautions(c) if not (x["key"] == "injury" and c in settled)]}
             for c, f in files.items() if f["case"]["stage"] in OPEN_STAGES]
-    day = desk.my_day(user, list(USERS.values()), rows, STORE.events, date.today())
+    day = desk.my_day(user, _people(), rows, STORE.events, date.today())
     mine = day.pop("mine") | {c for c, f in files.items() if f["case"].get("owner_id") == user.id}
     name = lambda c: next((p["name"] for p in files[c]["parties"] if p["role"] == "third_party"), None)  # noqa: E731
     return {**day, "news": [{"case_id": c, "name": name(c), **n} for c, n in day["news"].items() if c in mine]}
@@ -1816,6 +2026,17 @@ def _fault_story(case_id: str) -> dict[str, Any]:
     return {"suggested_pct": X.outputs[p["id"]]["proposal"]["third_party_fault_pct"] if p else None, "confirmed_by": who and who.name}
 
 
+def _withdraw(letter: dict[str, Any], user: User, said: str) -> dict[str, Any]:
+    """Rejects a letter that waits and must not go out any more. Returns what the workflow must hear."""
+    payload = copy.deepcopy(letter["output"])
+    STORE.record_decision(letter["id"], "reject")
+    approval = Approval(STORE._next("A"), letter["id"], user.id, "reject", said, payload_hash(payload), datetime.now(UTC) + timedelta(days=APPROVAL_DAYS))
+    X.records.approvals[approval.id] = approval
+    X.records.proposals[letter["id"]] = Proposal(letter["id"], letter["case_id"], "negotiation", letter["decision_type"], payload, "rejected")
+    STORE.add_event(letter["case_id"], user.id, "decision_recorded", {"proposal_id": letter["id"], "decision": "reject", "reason": said})
+    return {"proposal_id": letter["id"], "approval_id": approval.id, "decision": "reject"}
+
+
 class FaultShare(Strict):
     pct: int = Field(ge=1, le=100, strict=True)
     reason: str = Field(max_length=500)
@@ -1828,7 +2049,7 @@ async def change_fault_share(case_id: str, body: FaultShare, user: User = Depend
     how, why = _fault_change(case_id)
     if how != "now":
         raise ApiError(409, "conflict", why or "The suggestion of the Prove agent still waits. Change the share there, with your decision.")
-    case, now = STORE._cases[case_id], datetime.now(UTC)
+    case = STORE._cases[case_id]
     old, reason = case["case"]["third_party_fault_pct"], body.reason.strip()
     if body.pct == old:
         raise ApiError(400, "invalid_request", f"The share is already {old}%.")
@@ -1844,14 +2065,7 @@ async def change_fault_share(case_id: str, body: FaultShare, user: User = Depend
     letter, signal = case["proposals"][-1], {"proposal_id": "none", "approval_id": "none", "decision": "none"}
     X.warnings.pop(letter["id"], None)
     if letter["status"] == "pending":
-        said = f"The fault share was changed from {old}% to {body.pct}%, so the letter needs the new amount."
-        payload = copy.deepcopy(letter["output"])
-        STORE.record_decision(letter["id"], "reject")
-        approval = Approval(STORE._next("A"), letter["id"], user.id, "reject", said, payload_hash(payload), now + timedelta(days=APPROVAL_DAYS))
-        X.records.approvals[approval.id] = approval
-        X.records.proposals[letter["id"]] = Proposal(letter["id"], case_id, "negotiation", letter["decision_type"], payload, "rejected")
-        STORE.add_event(case_id, user.id, "decision_recorded", {"proposal_id": letter["id"], "decision": "reject", "reason": said})
-        signal = {"proposal_id": letter["id"], "approval_id": approval.id, "decision": "reject"}
+        signal = _withdraw(letter, user, f"The fault share was changed from {old}% to {body.pct}%, so the letter needs the new amount.")
     X.again[case_id] = {"at": time.monotonic(), "how": "agent", "why": []}
     try:
         await _signal(case_id, "decision_recorded", signal)
@@ -1918,7 +2132,7 @@ async def what_to_attack(_: User = Depends(signed_in)):
     f = _case_to_attack()
     photos = [{"document_id": d["id"], "case_id": c["case"]["id"]} for c in STORE._cases.values() if c["case"]["id"] != f["case"]["id"] for d in c["documents"] if "photo" in d["type"]]
     return {"case_id": f["case"]["id"], "amount_minor": f["case"]["recoverable_minor"], "documents": [{"id": d["id"], "type": d["type"]} for d in f["documents"]],
-            "people": [{"id": u.id, "name": u.name, "role": u.role} for u in USERS.values()], "photos": photos,
+            "people": [{"id": u.id, "name": u.name, "role": u.role} for u in _people()], "photos": photos,
             "records": [{"id": e["id"], "case_id": e["case_id"], "who": USERS[e["actor"]].name, "decision": e["details"]["decision"], "reason": e["details"]["reason"]} for e in _old_decisions()[-12:]]}
 
 
@@ -1969,6 +2183,34 @@ def _backup_line() -> list[dict[str, Any]]:
     return [{"name": "Backup", "ok": not old, "state": "Too old" if old else "Made", "note": f"The newest is from {seen['made_at'][:16].replace('T', ' ')} UTC, with {seen['cases']} cases: {seen['file']}."}]
 
 
+def _access(user: User) -> dict[str, Any]:
+    """What the admin should know before somebody is removed."""
+    gone = people.removed(X.access).get(user.id)
+    return {"removed": gone and {"at": _z(gone["at"]), "by": USERS[gone["by"]].name, "reason": gone["reason"]}, "only_one": not any(u.role == user.role and u.id != user.id for u in _people()),
+            "open_cases": sum(c["case"].get("owner_id") == user.id and c["case"]["stage"] in OPEN_STAGES for c in STORE._cases.values())}
+
+
+class AccessChange(Strict):
+    action: Literal["removed", "back"]
+    key: str = Field(max_length=200)
+    reason: str = Field("", max_length=300)
+
+
+@app.post("/admin/people/{user_id}/access")
+async def change_access(user_id: str, body: AccessChange, user: User = Depends(signed_in)):
+    """Takes away or gives back the access of one person. Only the admin, and only with the key."""
+    if user.role != "admin":
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
+    try:
+        people.check_key(user.id, body.key)
+        people.change(USERS, X.access, user, user_id, body.action, body.reason)
+    except people.No as e:
+        guard.write("access_refused", why=e.code, admin=user.id)
+        raise ApiError(e.status, e.code, e.message) from None
+    guard.write("access_changed", action=body.action, person=user_id, admin=user.id)
+    return {**await me(USERS[user_id]), **_access(USERS[user_id])}
+
+
 @app.get("/admin/overview")
 async def admin_overview(user: User = Depends(signed_in)):
     """What this local copy is really using. Every value is read from the running parts, none is written here for show."""
@@ -1982,13 +2224,13 @@ async def admin_overview(user: User = Depends(signed_in)):
     events, traffic = sorted(STORE.events, key=lambda e: e["created_at"], reverse=True)[:100], guard.summary()
     documents = sum(len(f["documents"]) for f in STORE._cases.values())
     return {
-        "users": [await me(u) for u in USERS.values()],
+        "users": [{**await me(u), **_access(u)} for u in USERS.values()], "can_remove": len(people.key()) >= people.MIN_KEY,
         "approvers": [{"decision_type": t, "roles": sorted(roles)} for t, roles in rule_settings.APPROVER_ROLES.items()],
         "events": [_with_time(e) for e in events],
         "settings": [*({"name": f"Time limit in {place}", "value": f"{days:,} days from the loss"} for place, days in rule_settings.LIMITATION_DAYS.items()),
                      {"name": "An approval expires after", "value": f"{APPROVAL_DAYS} days"},
                      *({"name": f"Settlement limit, {role}", "value": sample_cases.format_inr(limit)} for role, limit in SETTLEMENT_LIMITS.items()),
-                     {"name": "Sign-in", "value": "Email and password" if PASSWORD_LOGIN else "Choose a person, no password"},
+                     {"name": "Sign-in", "value": {"password": "Email and password", "code": "A code by Gmail"}.get(LOGIN, "Choose a person, no password")},
                      {"name": "Wait for a reply before a reminder", "value": f"{settings.REPLY_WAIT_DAYS} days"},
                      {"name": "Reminders at most", "value": str(settings.MAX_REMINDERS)},
                      {"name": "Agents start after the last document", "value": f"{START_WAIT_SECONDS:g} seconds"},
@@ -2028,7 +2270,7 @@ async def _for_assistant(case_id: str, user: User) -> dict[str, Any]:
 
 async def _world(user: User) -> dict[str, Any]:
     """Only what this role can open anyway. Nothing about claims is even read for the admin."""
-    world: dict[str, Any] = {"users": list(USERS.values()), "cases": [], "totals": None, "day": None, "system": None, "seal": None}
+    world: dict[str, Any] = {"users": _people(), "cases": [], "totals": None, "day": None, "system": None, "seal": None}
     if user.role != "admin":
         world["cases"] = [await _for_assistant(c, user) for c in list(STORE._cases)]
         world["totals"] = await metrics(user)
@@ -2060,8 +2302,9 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
-    _load_settings("AZURE_STORAGE_")  # only here, so a test never sends a paper to the real account
+    _load_settings("AZURE_STORAGE_", "REMOVE_PERSON_KEY", "LOGIN_MODE", "GMAIL_")  # only here, so a test never sends a paper to the real account
     DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
+    LOGIN = login.mode()
     guard.start_log()
     guard.limits.on = os.environ.get("RATE_LIMITS") != "off"  # off only for speed_test.py
     print("AI model:", "connected" if MODEL_CONNECTED else "none, using prepared answers for the sample cases only")

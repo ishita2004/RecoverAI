@@ -140,3 +140,56 @@ def test_the_score_explains_itself():
     assert r["summary"].endswith("It lost the most, 20 points, on \u201cDo the papers agree?\u201d.") and "80 or more is high, 55 to 79" in r["scale"]
     real = build(made("detection", GOOD, ["D-1 says red, D-2 says green"]))["confidence"]
     assert "contradict" in next(c for c in real["checks"] if c["key"] == "agreement")["why"]
+
+
+# ------------------------------------------------------------------ the fault share depends on the confidence
+
+def prove(pct, status="needs_review"):
+    return {"status": status, "proposal": {"third_party_fault_pct": pct, "checklist": []}, "evidence": [], "conflicts": []}
+
+
+@pytest.mark.parametrize(("limit", "said", "wanted"), [(100, 100, 100), (80, 100, 80), (80, 80, 80), (80, 60, 60), (50, 100, 50), (50, 0, 0)])
+def test_the_share_is_only_ever_lowered(limit, said, wanted):
+    out = prove(said)
+    assert insights.limit_fault(out, {"pct": limit})["proposal"]["third_party_fault_pct"] == wanted and out["proposal"]["third_party_fault_pct"] == said
+    assert insights.limit_fault(out, None) is out
+    blocked = {**out, "status": "blocked", "proposal": {}}
+    assert insights.limit_fault(blocked, {"pct": limit}) is blocked
+
+
+def test_the_ai_cannot_say_100_with_weak_papers_but_a_person_can_with_a_reason(client):
+    look = lambda c: get(client, f"/cases/{c}/insights")  # noqa: E731
+    p = pending(client, "fault_split", "C-1064")                                   # this agent says 100%, and the papers do not match
+    limit = look("C-1064")["fault_limit"]
+    assert limit["proposal_id"] == p["id"] and limit["pct"] == p["output"]["proposal"]["third_party_fault_pct"] == 80
+    assert limit["lowered"] == {"said_pct": 100, "pct": 80, "score": look("C-1064")["confidence"]["score"], "level": "medium"}
+    assert any("first said 100%" in n["text"] for n in look("C-1064")["notes"])
+    assert all("lowered" not in r for r in get(client, "/cases/C-1064/activity")["runs"])
+    strong = pending(client, "fault_split", "C-1062")
+    assert strong["output"]["proposal"]["third_party_fault_pct"] == 100 and look("C-1062")["fault_limit"]["lowered"] is None
+    assert look("C-1022")["fault_limit"] is None                                  # the Prove agent never worked on it
+
+    url, changed = f"/proposals/{p['id']}/decision", {**p["output"]["proposal"], "third_party_fault_pct": 95}
+    r = client.post(url, headers=as_user(1), json={"decision": "change", "reason": " ", "changed_output": changed})
+    assert r.status_code == 400 and "supports 80% at most" in r.json()["error"]["message"]
+    r = client.post(url, headers=as_user(1), json={"decision": "change", "reason": "Dashcam video seen", "changed_output": changed})
+    assert r.status_code == 201 and get(client, "/cases/C-1064")["third_party_fault_pct"] == 95
+
+
+def test_every_lost_point_says_where_the_problem_is():
+    def made(agent, conflicts, fact, **proposal):
+        return {"id": agent, "agent": agent, "status": "approved", "decision_type": None, "output": {"status": "ready", "proposal": proposal, "conflicts": conflicts, "evidence": [{"document_id": "D-1", "page": 1, "fact": fact}]}}
+    f = {"case": {"id": "C-1", "stage": "check", "stop_reason": None, "recovered_minor": 0, "recoverable_minor": None, "expected_net_minor": None, "limitation_date": None},
+         "documents": [{"id": "D-1", "type": "police_report", "pages": [{"page": 1, "text": "The van hit the car from behind."}]}]}
+    found = [{"key": "papers_differ", "title": "The papers do not match", "text": "The accident date is not in the police report.", "action": "Compare them.", "who": "specialist", "sources": []}]
+    rows = [made("detection", ['Documents name the third party as "Maple Movers" but the claim record has "98x"'], "The van hit the car from behind"),
+            made("eligibility", ["Witness 1 says green, witness 2 says red"], "The driver was drunk", result="unclear")]
+    rows[1]["status"] = "pending"
+    checks = {c["key"]: c for c in insights.build(f, rows, date(2026, 12, 29), found)["confidence"]["checks"]}
+    agree = checks["agreement"]
+    assert agree["points"] == 0 and agree["detail"] == "4 points to look at."
+    assert [i["title"] for i in agree["issues"]] == ["The name of the other side is different", "The evidence disagrees", "The papers do not match", "It is not clear if we may recover"]
+    assert agree["issues"][0]["text"] == "The papers say “Maple Movers”, but the claim says “98x”."
+    assert [i["text"] for i in checks["sources"]["issues"]] == ["“The driver was drunk”"] and "D-1, page 1" in checks["sources"]["issues"][0]["action"]
+    clean = insights.build(f, [made("detection", [], "The van hit the car from behind")], date(2026, 12, 29))["confidence"]["checks"]
+    assert all(c["issues"] == [] for c in clean)

@@ -13,7 +13,7 @@ import finder
 import history
 import replay
 import server
-from test_server import as_user, decide, get, pending
+from test_server import as_user, decide, full_fault, get, pending
 
 TODAY = date(2026, 12, 25)
 
@@ -63,7 +63,7 @@ def test_a_found_claim_goes_all_the_way_to_a_letter(client):
         opened = post(client, f"/finder/{found['claim_id']}/open")
         assert opened.status_code == 201, opened.text
         case = opened.json()["id"]
-        assert decide(client, pending(client, "fault_split", case)).status_code == 201
+        assert full_fault(client, pending(client, "fault_split", case)).status_code == 201
         waiting = pending(client, "demand_issue", case)
         letter = waiting["output"]["proposal"]
         assert letter["amount_minor"] == found["up_to_minor"] and found["quote"].rstrip(".") in letter["letter_text"]
