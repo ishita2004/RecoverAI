@@ -3,6 +3,10 @@
 python-multipart>=0.0.9
 # the case report
 fpdf2>=2.8
+# PostgreSQL, its migrations, and the online copy of the papers
+psycopg[binary]>=3.2
+alembic>=1.14
+azure-storage-blob>=12.24
 # only for test_server.py
 pytest
 jsonschema

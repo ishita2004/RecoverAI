@@ -188,7 +188,7 @@ export interface AdminOverview {
   approvers: { decision_type: DecisionType; roles: Role[] }[];
   events: CaseEvent[];
   settings: { name: string; value: string }[];
-  services: { name: string; ok: boolean; note: string }[];
+  services: { name: string; ok: boolean; note: string; state?: string }[];
 }
 /** GET /insights: the score of every case, for the queue. */
 export interface CaseScore { case_id: string; score: number | null; level: Level | null; cautions?: string[] }

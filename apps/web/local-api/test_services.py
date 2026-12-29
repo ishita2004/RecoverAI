@@ -178,3 +178,17 @@ def test_a_broken_connection_does_not_stop_the_api():
     finally:
         program.kill()
         program.wait()
+
+
+def test_every_program_of_the_api_goes_into_the_docker_image():
+    """`data*` keeps saved cases out of the image, and once it also kept database.py out."""
+    from fnmatch import fnmatch
+    from pathlib import Path
+    here, folder = Path(__file__).parent, "apps/web/local-api/"
+    rules = [r.strip() for r in (here.parent / "docker/api.Dockerfile.dockerignore").read_text(encoding="utf-8").splitlines() if r.strip().lstrip("!").startswith(folder)]
+
+    def goes_in(name):
+        found = [r for r in rules if fnmatch(folder + name, r.lstrip("!"))]
+        return not found or found[-1].startswith("!")
+    assert [p.name for p in here.glob("*.py") if not p.name.startswith("test_") and not goes_in(p.name)] == []
+    assert not goes_in("data") and not goes_in("data-old-1") and not goes_in("test_server.py")

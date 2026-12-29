@@ -1,6 +1,7 @@
 # Only these parts go to Docker. No keys, no saved cases, no passwords.
 *
 !packages
+!migrations
 !apps/worker
 !apps/connectors
 !apps/web/public
@@ -8,6 +9,7 @@
 !apps/web/local-api
 apps/web/local-api/.venv
 apps/web/local-api/data*
+!apps/web/local-api/database.py
 apps/web/local-api/test_*
 **/tests
 **/.env*

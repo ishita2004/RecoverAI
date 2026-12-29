@@ -8,3 +8,4 @@ __pycache__/
 local-api/data/
 local-api/data-old-*/
 local-api/data-login/
+backups/

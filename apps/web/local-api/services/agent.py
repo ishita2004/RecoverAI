@@ -16,12 +16,13 @@ AGENT = os.environ["AGENT"]
 os.environ["REAL_AGENTS"] = AGENT  # read by worker.settings
 
 from agents.llm import set_model_client  # noqa: E402
-from fastapi import FastAPI  # noqa: E402
+from fastapi import FastAPI, Header  # noqa: E402
 from pydantic import BaseModel  # noqa: E402
 from worker import agent_calls  # noqa: E402
 
 import agent_model  # noqa: E402
 import finder  # noqa: E402
+import guard  # noqa: E402
 import sample_cases  # noqa: E402
 import team_fixes  # noqa: E402
 from model import ConnectedModel  # noqa: E402
@@ -72,14 +73,14 @@ app = FastAPI(title=f"RecoverAI agent: {AGENT}", docs_url=None, redoc_url=None)
 
 
 @app.post("/run")
-async def run(body: Run) -> dict[str, Any]:
+async def run(body: Run, x_request_id: str = Header("")) -> dict[str, Any]:
     start = time.perf_counter()
     _run.set(body)
     agent_model._current_case.set(body.data["case_id"])
     agent_model._answering.set(body.answering)
     agent_model._refused.set(body.refused)
     output = await agent_calls.run_agent(AGENT, body.data)
-    log.info("%s: %s in %.1f s", body.data["case_id"], output["status"], time.perf_counter() - start)
+    log.info("%s: %s in %.1f s, request %s", body.data["case_id"], output["status"], time.perf_counter() - start, guard.known(x_request_id) or "unknown")
     return output
 
 

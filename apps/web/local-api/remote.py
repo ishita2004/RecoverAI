@@ -14,6 +14,7 @@ from typing import Any
 import httpx
 from fastapi.encoders import jsonable_encoder
 
+import guard
 from documents.reader import UnsupportedDocumentType, read_pages as _read
 
 AGENTS = {"detection": "find", "eligibility": "check", "liability": "prove", "valuation": "value", "negotiation": "ask", "payment": "collect"}
@@ -32,9 +33,14 @@ def _url(name: str) -> str:
     return os.environ["SERVICE_URL"].format(name=name)
 
 
+def _number() -> dict[str, str]:
+    """So the log of the other container has the same number."""
+    return {"X-Request-ID": n} if (n := guard.REQUEST_ID.get()) else {}
+
+
 async def _post(name: str, path: str, body: Any, seconds: float) -> httpx.Response:
     async with httpx.AsyncClient(timeout=httpx.Timeout(seconds, connect=4)) as client:
-        return (await client.post(_url(name) + path, json=jsonable_encoder(body))).raise_for_status()
+        return (await client.post(_url(name) + path, json=jsonable_encoder(body), headers=_number())).raise_for_status()
 
 
 async def run_agent(agent: str, body: dict[str, Any]) -> dict[str, Any]:
@@ -80,7 +86,7 @@ def read_pages(doc_id: str, data: bytes, content_type: str) -> list[dict[str, An
     """Runs in a thread, because reading a scan takes a few seconds."""
     if on() and not _resting("documents"):
         try:
-            answer = httpx.post(_url("documents") + "/read", timeout=httpx.Timeout(120, connect=4),
+            answer = httpx.post(_url("documents") + "/read", timeout=httpx.Timeout(120, connect=4), headers=_number(),
                                 json={"document_id": doc_id, "content_type": content_type, "data": base64.b64encode(data).decode()})
             if answer.status_code == 422:  # the service works, but this file cannot be read
                 raise UnsupportedDocumentType(answer.json()["detail"])

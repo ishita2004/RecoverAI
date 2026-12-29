@@ -1,4 +1,4 @@
-# RecoverAI in 12 containers. PROPOSED by role A for the demo. Start it with ..\start-docker.cmd. See README.md.
+# RecoverAI in 13 containers. PROPOSED by role A for the demo. Start it with ..\start-docker.cmd. See README.md.
 # Only the website and the Temporal page can be opened from this computer. Everything else talks on the inside network.
 name: recoverai-demo
 
@@ -42,9 +42,13 @@ services:
       WEB_URL: http://localhost:8080
       TEMPORAL_ADDRESS: temporal:7233
       SERVICE_URL: "http://{name}:8000"
+      CASES_DATABASE_URL: "postgresql://recoverai:${CASES_DB_PASSWORD:-local-only}@postgres:5432/recoverai"
+      AZURE_STORAGE_CONNECTION_STRING:   # optional: an extra online copy of the papers
+      AZURE_STORAGE_CONTAINER:
     volumes: ["cases:/data"]
     healthcheck: {start_period: 180s}   # the first start prepares the sample cases
     depends_on:
+      postgres: {condition: service_healthy, required: false}   # without it the API works with its file
       temporal: {condition: service_healthy}
       agent-find: {condition: service_healthy}
       agent-check: {condition: service_healthy}
@@ -55,6 +59,14 @@ services:
       documents: {condition: service_healthy}
       letters: {condition: service_healthy}
       notifications: {condition: service_healthy}
+
+  postgres:   # no port: only the other containers can reach it
+    image: pgvector/pgvector:pg16
+    restart: on-failure
+    security_opt: ["no-new-privileges:true"]
+    environment: {POSTGRES_USER: recoverai, POSTGRES_DB: recoverai, POSTGRES_PASSWORD: "${CASES_DB_PASSWORD:-local-only}"}
+    volumes: ["database:/var/lib/postgresql/data"]
+    healthcheck: {test: [CMD, pg_isready, -h, 127.0.0.1, -U, recoverai], interval: 10s, timeout: 5s, start_period: 60s, start_interval: 1s}
 
   temporal:
     image: temporalio/temporal:1.11.0
@@ -95,6 +107,17 @@ services:
     <<: *program
     command: [uvicorn, "services.notifications:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
 
+  # ---- only for backup-docker.cmd and restore-docker.cmd. It is not one of the 13 containers that keep running.
+  backup:
+    <<: *program
+    profiles: [tools]
+    restart: "no"
+    entrypoint: [python, backup.py]
+    healthcheck: {disable: true}
+    environment: {DATA_DIR: /data/cases, WORKFLOWS_FILE: /workflows/workflows.db, BACKUP_DIR: /backups}
+    volumes: ["cases:/data", "workflows:/workflows", "../backups:/backups"]
+
 volumes:
   cases:
+  database:
   workflows:

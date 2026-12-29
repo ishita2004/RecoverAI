@@ -10,12 +10,13 @@ Start: open Docker Desktop, wait for "Engine running", then double-click `start-
 | http://localhost:8080/other-side | The other side: inbox, reply, pay |
 | http://localhost:8233 | Temporal: the step of every case |
 
-## The 12 containers
+## The 13 containers
 
 | Container | Its job | Gets the AI key |
 |---|---|---|
 | `web` | The website | no |
 | `case-api` | Cases, decisions, payments, history, sending (role C2's connectors), workflow steps | yes, for "Before you send" |
+| `postgres` | The database: cases, papers, decisions, history. No port is open | no |
 | `temporal` | Remembers the step of each case | no |
 | `agent-find`, `agent-check`, `agent-prove`, `agent-value`, `agent-ask`, `agent-collect` | One agent each | yes |
 | `documents` | Turns papers and scans into text | no |
@@ -26,6 +27,7 @@ Start: open Docker Desktop, wait for "Engine running", then double-click `start-
 - Agents and helpers store nothing, so they can be stopped, started and copied.
 - The agents and helpers use one image. The command and `AGENT` say which program a container runs.
 - If an agent is stopped, only the cases at its step wait. Start it and press **Try again**.
+- If `postgres` is stopped, the website goes on with its file, and PostgreSQL gets what it missed when it is back.
 - If a helper is stopped, `case-api` does its work. The check before an approval always runs in `case-api`.
 - Only the website and the Temporal page are open, and only on this computer.
 
@@ -38,6 +40,7 @@ docker compose stop agent-ask                                          stop one 
 docker compose start agent-ask                                         start it again
 docker compose --env-file ../../../.env up -d --no-build --no-recreate --scale agent-prove=3    three Prove agents
 docker compose logs -f agent-prove                                     see an agent work
+docker compose exec postgres psql -U recoverai -c "SELECT * FROM recoverai.report_cases"        ask the database
 ```
 
 The admin page (sign in as Dev Rao) shows every container and if it answers.

@@ -43,17 +43,17 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path[:0] = [str(Path(__file__).parent), str(ROOT), str(ROOT / "packages"), str(ROOT / "apps/worker"), str(ROOT / "apps/connectors")]
 
 
-def _load_model_settings() -> None:
-    """Read only the MODEL_* and LOGIN_MODE lines of the git-ignored .env file. Values are never printed."""
+def _load_settings(*names: str) -> None:
+    """Read only these lines of the git-ignored .env file. Values are never printed."""
     env = ROOT / ".env"
     if env.exists():
         for line in env.read_text(encoding="utf-8-sig").splitlines():
             key, sep, value = line.strip().partition("=")
-            if sep and (key.startswith("MODEL_") or key == "LOGIN_MODE") and value.strip():
+            if sep and key.startswith(names) and value.strip():
                 os.environ.setdefault(key, value.strip().strip("\"'"))
 
 
-_load_model_settings()
+_load_settings("MODEL_", "LOGIN_MODE")
 os.environ["REAL_AGENTS"] = "detection,eligibility,liability,valuation,negotiation,payment"
 
 import httpx  # noqa: E402
@@ -80,12 +80,16 @@ from packages.rules import expected_net, may_approve, percent_of, recoverable  #
 from packages.rules import settings as rule_settings  # noqa: E402
 import agent_model  # noqa: E402
 import assistant  # noqa: E402
+import backup  # noqa: E402
 import cautions  # noqa: E402
 import cheat  # noqa: E402
+import database  # noqa: E402
 import before_send  # noqa: E402
 import before_send_cases  # noqa: E402
+import blobs  # noqa: E402
 import desk  # noqa: E402
 import finder  # noqa: E402
+import guard  # noqa: E402
 import history  # noqa: E402
 import insights  # noqa: E402
 import letters  # noqa: E402
@@ -202,6 +206,8 @@ async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, An
     run = {"agent": agent, "started_at": datetime.now(UTC).isoformat(), "documents": _documents_read(agent, data)}
     _current_case.set(case_id)
     _current_run.set(run)
+    guard.continue_for(case_id)
+    begin = time.perf_counter()
     X.running[case_id] = run
     again = X.again.pop(case_id, {})
     _refused.set(tuple(_with_hint(list(again.get("why", ())), case_file)))
@@ -227,6 +233,7 @@ async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, An
         return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else output
     finally:  # also when the agent fails or is stopped
         X.running.pop(case_id, None)
+        guard.write("agent", case_id=case_id, agent=agent, seconds=round(time.perf_counter() - begin, 1))
 
 
 def _offer(case_id: str, *statuses: str) -> dict[str, Any] | None:
@@ -261,12 +268,14 @@ class Extra:
         self.removed: dict[str, list[dict[str, Any]]] = {}  # case_id -> papers that were taken off the case, still readable
         self.edits: dict[str, list[dict[str, Any]]] = {}  # case_id -> changes to its papers (paper_edits.py)
         self.earlier: dict[str, dict[str, list[Any]]] = {}  # case_id -> suggestions and runs from before the agents started again
+        self.online: dict[str, str] = {}                  # document_id -> the name of its copy in Azure (blobs.py)
         self.seals: list[str] = []                        # one for each record of the history (history.py)
         self.ready = False                                # True once the times of the sample cases are final
         self.done: dict[str, list[Any]] = {}              # workflow -> its last finished step and the answer
         self.samples_day = date.today()
         self.samples: dict[str, sample_cases.Sample] = {}
         self.disk: saving.Files | None = None             # None until everything is ready to be saved
+        self.blobs: blobs.Blobs | None = None             # only with a key for Azure Blob Storage
         self.action_log: Any = None
         self.running: dict[str, dict[str, Any]] = {}      # case_id -> the agent run going on now
         self.waking: Any = None
@@ -356,6 +365,7 @@ def _count_payment(case_id: str, payment_id: str) -> None:
 # ------------------------------------------------------------------ start and stop
 
 async def _start_workflow(case_id: str) -> None:
+    guard.about(case_id)
     await X.temporal.start_workflow(RecoveryCaseWorkflow.run, case_id, id=f"case-{case_id}", task_queue=X.queue,
                                     id_conflict_policy=WorkflowIDConflictPolicy.USE_EXISTING)  # it may already run after a sudden stop
     X.started.add(case_id)
@@ -399,6 +409,7 @@ class _Saved(ActivityInboundInterceptor):
 
 
 async def _signal(case_id: str, name: str, data: dict[str, Any]) -> None:
+    guard.about(case_id)
     _save()  # the workflow must never know more than the saved cases
     await X.temporal.get_workflow_handle(f"case-{case_id}").signal(name, data)
 
@@ -510,6 +521,29 @@ async def _temporal(disk: saving.Files | None, continues: bool):
     yield client
 
 
+async def _copy_papers_online() -> None:
+    """In the background, one after the other, so nobody waits for Azure. A paper that Azure did not take is tried again."""
+    while X.blobs:
+        for document_id in [i for i in X.files if i not in X.online]:
+            data, kind = X.files.get(document_id, (None, ""))
+            if data is None:
+                continue
+            if not (name := await asyncio.to_thread(X.blobs.send, document_id, data, kind)):
+                await asyncio.sleep(blobs.PAUSE)
+                break
+            X.online[document_id] = name
+            _save()
+        await asyncio.sleep(5)
+
+
+async def _database_again(db: database.Database) -> None:
+    """When the database did not answer: asks again in the background, so no page waits, and gives it what it missed."""
+    while True:
+        await asyncio.sleep(5)
+        if db.problem and await asyncio.to_thread(db.answers):
+            _save()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     STORE.__init__()
@@ -518,7 +552,8 @@ async def lifespan(_: FastAPI):
     disk = None
     if DATA_DIR:
         worker_code = ROOT / "apps/worker/worker"
-        disk = saving.Files(DATA_DIR, outside=bool(os.environ.get("TEMPORAL_ADDRESS")), version=saving.code_version(worker_code / "workflow.py", worker_code / "stages.py", Path(team_fixes.__file__)))
+        disk = saving.Files(DATA_DIR, outside=bool(os.environ.get("TEMPORAL_ADDRESS")), version=saving.code_version(worker_code / "workflow.py", worker_code / "stages.py", Path(team_fixes.__file__)),
+                            db=database.Database(url, [u.__dict__ for u in USERS.values()]) if (url := os.environ.get("CASES_DATABASE_URL")) else None)
     continues = bool(disk and disk.prepare())
     connectors = create_app(X.records, X.systems)
     X.action_log = connectors.state.log
@@ -545,24 +580,50 @@ async def lifespan(_: FastAPI):
                 await _start_workflow(SAMPLE_CASE_ID)
             for case_id in waiting:
                 X.starting[case_id] = asyncio.create_task(_start_after_wait(case_id))
+            X.blobs = blobs.Blobs() if disk and blobs.on() else None
+            helpers = [asyncio.create_task(_copy_papers_online()), *([asyncio.create_task(_database_again(disk.db))] if disk and disk.db else [])]
             yield
+            for task in helpers:
+                task.cancel()
             _save()
             X.disk = None  # what happens while everything stops belongs to the next start
+            if disk and disk.db:
+                disk.db.close()
             for task in X.starting.values():
                 task.cancel()
 
 
 app = FastAPI(title="RecoverAI temporary local API", lifespan=lifespan)
+
+
+class SaveChanges:
+    """Saves after every POST that worked, before the person gets the answer. Plain ASGI, because the easy way costs time on every request."""
+
+    def __init__(self, app: Any) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Any, receive: Any, send: Any) -> None:
+        async def answer(message: Any) -> None:
+            if message["type"] == "http.response.start" and message["status"] < 400:
+                _save()
+            await send(message)
+        await self.app(scope, receive, answer if scope["type"] == "http" and scope["method"] == "POST" else send)
+
+
+app.add_middleware(SaveChanges)
+
+
+def _who(authorization: str) -> str | None:
+    """The person behind a request, only for the limits and the log. `signed_in` decides what they may do."""
+    token = authorization.removeprefix("Bearer ")
+    user_id = login.user_of(token) if PASSWORD_LOGIN else token.removeprefix("mock-")
+    return user_id if user_id in USERS else None
+
+
+# The one added last is the first to see a request: first CORS, then the guard, then saving.
+app.add_middleware(guard.Guard, who=_who)
 app.add_middleware(CORSMiddleware, allow_origins=[WEB_URL], allow_methods=["GET", "POST"],
-                   allow_headers=["Authorization", "Content-Type"])
-
-
-@app.middleware("http")
-async def _save_changes(request: Request, call_next: Any) -> Any:
-    response = await call_next(request)
-    if request.method == "POST" and response.status_code < 400:
-        _save()
-    return response
+                   allow_headers=["Authorization", "Content-Type"], expose_headers=["X-Request-ID", "Retry-After"])
 
 
 # ------------------------------------------------------------------ errors, login, helpers
@@ -604,7 +665,7 @@ def _role_may(role: str, method: str, route: str) -> bool:
     return role in WHO_MAY.get(route, {role})
 
 
-def signed_in(request: Request, authorization: str = Header("")) -> User:
+async def signed_in(request: Request, authorization: str = Header("")) -> User:
     """Mock login: the token is 'mock-<user id>', and anyone on this computer can use it. With LOGIN_MODE=password only real tokens work."""
     token = authorization.removeprefix("Bearer ")
     user = USERS.get(login.user_of(token) or "") if PASSWORD_LOGIN else USERS.get(token.removeprefix("mock-")) if token.startswith("mock-") else None
@@ -1891,6 +1952,23 @@ async def try_to_cheat(trick: Literal["hidden_order", "changed_amount", "wrong_p
 
 # ------------------------------------------------------------------ the admin pages (PROPOSED by role A)
 
+def _saved_lines() -> list[dict[str, Any]]:
+    if not X.disk or not X.disk.db:
+        return []
+    (ok, note), online = X.disk.db.summary(), blobs.summary(X.blobs, sum(i in X.online for i in X.files), len(X.files))
+    return [{"name": "Database", "ok": ok, "note": note}, dict(zip(("ok", "state", "note"), online, strict=True)) | {"name": "Online copy of papers"}]
+
+
+def _backup_line() -> list[dict[str, Any]]:
+    if not X.disk:
+        return []
+    seen = backup.last(X.disk.folder)
+    if not seen:
+        return [{"name": "Backup", "ok": False, "state": "None yet", "note": f"To make one: {'double-click backup-docker.cmd in apps/web' if remote.on() else 'python backup.py make, in apps/web/local-api'}."}]
+    old = datetime.now(UTC) - datetime.fromisoformat(seen["made_at"]) > timedelta(days=1)
+    return [{"name": "Backup", "ok": not old, "state": "Too old" if old else "Made", "note": f"The newest is from {seen['made_at'][:16].replace('T', ' ')} UTC, with {seen['cases']} cases: {seen['file']}."}]
+
+
 @app.get("/admin/overview")
 async def admin_overview(user: User = Depends(signed_in)):
     """What this local copy is really using. Every value is read from the running parts, none is written here for show."""
@@ -1901,7 +1979,7 @@ async def admin_overview(user: User = Depends(signed_in)):
         workflow = await asyncio.wait_for(X.temporal.service_client.check_health(), 3)
     except Exception:
         workflow = False
-    events = sorted(STORE.events, key=lambda e: e["created_at"], reverse=True)[:100]
+    events, traffic = sorted(STORE.events, key=lambda e: e["created_at"], reverse=True)[:100], guard.summary()
     documents = sum(len(f["documents"]) for f in STORE._cases.values())
     return {
         "users": [await me(u) for u in USERS.values()],
@@ -1915,7 +1993,9 @@ async def admin_overview(user: User = Depends(signed_in)):
                      {"name": "Reminders at most", "value": str(settings.MAX_REMINDERS)},
                      {"name": "Agents start after the last document", "value": f"{START_WAIT_SECONDS:g} seconds"},
                      {"name": "Largest file", "value": f"{MAX_FILE_BYTES // 1024 // 1024} MB"}],
-        "services": [{"name": "API", "ok": True, "note": "Answered this request."},
+        "services": [{"name": "API", "ok": not traffic["errors"], "state": "Running" if not traffic["errors"] else "Had errors",
+                      "note": f"In the last hour: {traffic['requests']:,} requests. 95 of 100 took {traffic['p95_ms']} ms or less. {traffic['errors']} errors, {traffic['refused']} refused because they came too often."},
+                     *_saved_lines(), *_backup_line(),
                      {"name": "Workflow", "ok": bool(workflow), "note": f"{len(X.started | (set(X.samples) & set(STORE._cases)))} cases started." if workflow else "It does not answer."},
                      {"name": "AI model", "ok": X.model_answers, "note": "It answers." if X.model_answers else
                       "It does not answer. Sample claims still work, new claims do not." if MODEL_CONNECTED else "None is set. Sample claims still work, new claims do not."},
@@ -1980,7 +2060,10 @@ async def health():
 
 if __name__ == "__main__":
     import uvicorn
+    _load_settings("AZURE_STORAGE_")  # only here, so a test never sends a paper to the real account
     DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
+    guard.start_log()
+    guard.limits.on = os.environ.get("RATE_LIMITS") != "off"  # off only for speed_test.py
     print("AI model:", "connected" if MODEL_CONNECTED else "none, using prepared answers for the sample cases only")
     if not remote.on():  # in Docker the website shows this page
         print("The other side (inbox, reply, pay): http://localhost:8000/other-side")

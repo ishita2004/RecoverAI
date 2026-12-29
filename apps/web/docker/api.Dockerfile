@@ -10,6 +10,7 @@ COPY apps/web/local-api/requirements.txt apps/web/local-api/
 # The packages for the tests stay out of the image.
 RUN cd apps/web/local-api && grep -vE '^(pytest|jsonschema|referencing)' requirements.txt > run.txt && pip install --no-cache-dir --root-user-action=ignore -r run.txt
 COPY packages packages
+COPY migrations migrations
 COPY apps/worker apps/worker
 COPY apps/connectors apps/connectors
 COPY apps/web/public apps/web/public

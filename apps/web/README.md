@@ -57,3 +57,21 @@ Test it with `local-api\.venv\Scripts\python -m pytest local-api`. Delete `local
 | `tests` | `contract.test.ts` checks the mock against `contracts/`; the others click through the screens |
 
 **Proposed endpoints:** `/cases/{id}/valuation`, `/cases/{id}/activity`, `/cases/{id}/insights`, `/insights`, `/cases/{id}/report`, `/cases/{id}/details`, `/cases/{id}/extras` with offers and injury money, `/login`, `/logout`, `/reporting/{table}.csv`, `/finder`, `/cases/{id}/replay`, `/cases/{id}/court`, `/cases/{id}/what-if`, `/history/check`, `/cheat`, `/admin/overview` and the fields of `/metrics/portfolio` are not in contract 1.0 yet. They are typed at the bottom of `src/api/types.ts`. The app hides those parts when an API does not have them.
+
+## Ready for real use: what is there and what is not
+
+- **Backup:** `start-docker.cmd` makes one before every update, and `backup-docker.cmd` makes one at any time, while the website keeps running. Every backup is checked. `restore-docker.cmd NAME` brings one back and puts the present cases aside. The files are in `backups` (not in Git) and are **not encrypted**. They are on the same computer, so copy them somewhere else too.
+- **Database:** in Docker the cases are in PostgreSQL, in the tables of `contracts/database.md`, made by the numbered files in `migrations`. The history can only grow: PostgreSQL refuses to change or delete it. Every change is also written to the file `cases.db`. If PostgreSQL stops, the website goes on with the file; if the file is lost, everything comes back from PostgreSQL. `test_database.py` tests both. `start-local.cmd` uses only the file.
+- **Online copy of the papers (optional):** put `AZURE_STORAGE_CONNECTION_STRING=...` in `.env`, run `check-blob-storage.cmd`, then `start-docker.cmd`. Papers are copied to a private container in the background. The website never waits for Azure and never needs it to open a paper. The key is never in Git, in a log or on a page.
+- **Limits:** 12 AI requests, 60 papers and 20 reports a minute for one person, and more in `local-api/guard.py`. Above that the API answers 429 and says how long to wait.
+- **Tracking number:** every answer has `X-Request-ID`. An unexpected error shows the number to the person, and `docker logs recoverai-demo-case-api-1` and the agent containers have the same one. The log has no names, questions or paper texts.
+- **Speed:** `local-api/speed_test.py`, on a copy with the 16 sample cases, one computer, 29 December 2026. It only reads pages and does not ask the AI.
+
+| People | Requests a second | Half within | 95 of 100 within | Slowest | Failed |
+|---|---|---|---|---|---|
+| 1 | 7 | 43 ms | 69 ms | 72 ms | 0 |
+| 10 | 72 | 49 ms | 88 ms | 118 ms | 0 |
+| 25 | 181 | 54 ms | 114 ms | 190 ms | 0 |
+| 50 | 288 | 115 ms | 496 ms | 1136 ms | 0 |
+
+Still missing: database migrations, a pipeline that tests and publishes by itself, alerts, a rollback plan and a full security test.

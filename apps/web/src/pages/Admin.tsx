@@ -49,6 +49,6 @@ const Settings = () => <Page title="Settings" about="The values the rules use no
   <div className="panel"><Table head={['Setting', 'Value']}>{d.settings.map((s) => <tr key={s.name}><td>{s.name}</td><td><b>{s.value}</b></td></tr>)}</Table></div>}</Page>;
 
 const Health = () => <Page title="System health" about="Checked when you opened this page.">{(d) =>
-  <ul className="services">{d.services.map((s) => <li key={s.name} className={s.ok ? 'good' : 'bad'}><span className={`tag ${s.ok ? 'good' : 'bad'}`}>{s.ok ? 'Running' : 'Not answering'}</span><b>{s.name}</b><p>{s.note}</p></li>)}</ul>}</Page>;
+  <ul className="services">{d.services.map((s) => <li key={s.name} className={s.ok ? 'good' : 'bad'}><span className={`tag ${s.ok ? 'good' : 'bad'}`}>{s.state ?? (s.ok ? 'Running' : 'Not answering')}</span><b>{s.name}</b><p>{s.note}</p></li>)}</ul>}</Page>;
 
 export const ADMIN = { people: People, activity: Activity, settings: Settings, health: Health };
