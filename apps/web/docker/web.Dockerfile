@@ -6,8 +6,8 @@ RUN npm ci --no-audit --no-fund
 COPY apps/web/index.html apps/web/vite.config.ts apps/web/tsconfig*.json ./
 COPY apps/web/public public
 COPY apps/web/src src
-ARG WEB_URL=http://localhost:8080
-RUN VITE_API_URL=$WEB_URL/api npx vite build
+# /api is on the same address as the page, so localhost and 127.0.0.1 both work.
+RUN VITE_API_URL=/api npx vite build
 
 FROM nginx:1.29-alpine
 COPY apps/web/docker/nginx.conf /etc/nginx/conf.d/default.conf

@@ -1,7 +1,9 @@
 import { mockFetch } from './mock';
 import type { Activity, AdminOverview, AdminPerson, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
-const API_URL: string = import.meta.env.VITE_API_URL ?? '';
+const asked: string = import.meta.env.VITE_API_URL ?? '';
+/** In Docker it is just /api: the same address as the page, so localhost and 127.0.0.1 both work. */
+const API_URL = asked.startsWith('/') ? window.location.origin + asked : asked;
 /** With no API address set, every request goes to the mock in mock.ts. Nothing else in the app knows the difference. */
 export const usingMock = API_URL === '';
 /** A local API accepts the mock users too. A real server never shows them. */
