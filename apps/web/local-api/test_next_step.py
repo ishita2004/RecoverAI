@@ -34,7 +34,10 @@ def test_the_message_follows_a_case_that_was_paid_while_a_letter_was_open(client
 
     assert client.post("/other-side/offer", json={"case_id": "C-1042", "text": "We offer Rs 10,000.", "amount_minor": 1000000}).status_code == 202
     letter = pending(client, "reply_issue")
-    assert "They offer ₹10,000." in step(client)["text"]
+    s = step(client)
+    assert "They offer ₹10,000." in s["text"] and not s["you"] and [w["role"] for w in s["who"]] == ["compliance"]
+    offer = client.get("/cases/C-1042/extras", headers=as_user(5)).json()["offer"]["id"]
+    assert client.post(f"/cases/C-1042/offers/{offer}/refuse", headers=as_user(5), json={"reason": ""}).status_code == 202
     assert client.post("/other-side/reply", json={"case_id": "C-1042", "text": "We agree and will pay soon."}).status_code == 202
     assert "something newer" in step(client)["text"]
     for ref, amount in (("N-1", 10000000), ("N-2", 2600000)):

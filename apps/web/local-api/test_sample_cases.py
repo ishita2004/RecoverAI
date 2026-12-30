@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 import sample_cases
 import server
-from test_server import as_user, check, decide, full_fault, get, pending, reject, wait_stage
+from test_server import as_user, check, decide, full_fault, get, keep_asking, pending, reject, wait_stage
 
 TARGETS = {  # case -> stage, decision that waits
     "C-1038": ("demand", "demand_issue"), "C-1031": ("negotiate", "reply_issue"), "C-1019": ("payment", "payment_mismatch"),
@@ -213,6 +213,7 @@ def test_rejected_write_off_leads_to_a_demand_and_a_reply(client):
 def test_rejected_reply_and_the_waiting_letters_continue(client):
     first = pending(client, "reply_issue", "C-1031")
     assert "driving too fast" in first["output"]["conflicts"][0]
+    keep_asking(client, "C-1031")
     reject(client, first, "Too soft")
     assert client.post("/other-side/reply", json={"case_id": "C-1031", "text": "Please answer us."}).status_code == 202
     assert client.post("/other-side/reply", json={"case_id": "C-1031", "text": "Please answer us."}).status_code == 409  # a second click

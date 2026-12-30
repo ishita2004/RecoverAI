@@ -19,6 +19,7 @@ import { NewClaim } from './pages/NewClaim';
 import { PaperTab } from './pages/PaperTab';
 import { Queue } from './pages/Queue';
 import { Results } from './pages/Results';
+import { loadNewVersion } from './update';
 import { Me, mayOpen, startPage, WORK } from './roles';
 
 const KNOWN = new Set(['', 'cases', ...Object.values(WORK).flatMap((w) => w.pages.map(([path]) => path))]);
@@ -33,6 +34,8 @@ export function App() {
   const guide = useGuide();
   const [samples, setSamples] = useState(false); // The tour walks through the sample cases, so without them there is no tour.
   const [fresh, setFresh] = useState(0); // Counts menu clicks, so "New claim" always opens an empty form.
+
+  useEffect(() => { void loadNewVersion(); }, [page, id, user?.id]);
 
   useEffect(() => { // Keep the user signed in after a page refresh.
     if (!getToken()) return;
@@ -66,7 +69,7 @@ export function App() {
   const nav = WORK[user.role].pages;
   const AdminPage = Object.hasOwn(ADMIN, page) ? ADMIN[page as keyof typeof ADMIN] : null;
   const demo = !usingMock && user.role === 'specialist' && samples; // The tour is the work of the specialist.
-  const bell = !usingMock && user.role !== 'admin' && user.role !== 'compliance'; // Those two decide nothing.
+  const bell = !usingMock && user.role !== 'admin'; // The admin decides nothing about cases.
   const open = mayOpen(user.role, page) || (demo && guide.at !== null); // The tour also shows pages of other roles.
   const start = startOf(user.role);
   // The scroll is for a click on Home while the home page is already open.

@@ -64,12 +64,19 @@ def _count(n: int, one: str, many: str) -> str:
 
 
 def _missing(user: Any) -> str:
-    return "I found nothing about this in the system." if user.role == "admin" else "The papers, records and guides do not say this."
+    where = "the system or the guides" if user.role == "admin" else "the papers, records or guides"
+    return f"I did not find this in {where}. Try other words, or choose a question below."
+
+
+def _has_case(s: Turn, c: Person) -> bool:
+    return c.user.role != "admin" and any(x["file"]["case"]["id"] == s["open_case"] for x in c.world["cases"])
 
 
 def check_role(s: Turn, runtime: Runtime[Person]) -> dict[str, Any]:
     user = runtime.context.user
     fresh = {"started": time.monotonic(), "notes": [], "tries": 0, "raw": {}, "good": [], "unproven": [], "problem": None, "about": [], "only": None, "follow": [], "asked": s["question"]}
+    if kind := a.chat(s["question"]):  # hello and thanks need no search
+        return fresh | {"reply": a.chat_back(kind, user, _has_case(s, runtime.context)), "steps": []}
     return fresh | {"reply": a.refuse(user, s["question"], runtime.context.world["users"]), "steps": [f"Checked what your role may see: {user.role}"]}
 
 
@@ -79,7 +86,7 @@ def understand(s: Turn, runtime: Runtime[Person]) -> dict[str, Any]:
     user, fixed = c.user, a.FIXED.get(a.plain(question))
     talk = [t for t in s.get("talk", []) if t["open_case"] == s["open_case"]]  # on another page it is a new subject
     last = talk[-1] if talk else None
-    before = s["before"] or (last["question"] if last else None)
+    before = (s["before"] if s["before"] and not a.chat(s["before"]) else None) or (last["question"] if last else None)
     about, wrong = a.scope(question, before, s["open_case"], c.world["cases"]) if user.role != "admin" else ([], None)
     named = bool(a.scope(question, None, None, c.world["cases"])[0])
     if talk and not (wrong or named or fixed or a.general(question) or _ALL_CASES.search(question)):  # the case they talked about just before
@@ -163,10 +170,12 @@ def show(s: Turn, runtime: Runtime[Person]) -> dict[str, Any]:
         used = [notes[i] for _, ids in s["good"] for i in ids]
         note = a.INVENTED if any(n["topic"] in ("past", "usual") for n in used) else None
         return {"reply": a.reply("ai", [(text, [notes[i] for i in ids]) for text, ids in s["good"]], follow, note, case_id=only)}
+    if s["raw"].get("outside") is True and not s["unproven"]:
+        return {"reply": a.outside(c.user, _has_case(s, c)), "steps": [*s["steps"], "The question is not about our work"]}
     if not notes:
-        return {"reply": a.reply("not_found", [(_missing(c.user), [])], follow, case_id=only)}
+        return {"reply": a.outside(c.user, _has_case(s, c))}
     if c.model and not s["problem"] and not s["unproven"]:
-        close = notes[:2] if s["about"] or a.general(s["question"]) else []
+        close = [n for n in notes if len(n["text"].split()) > 5][:2] if s["about"] or a.general(s["question"]) else []
         return {"reply": a.reply("not_found", [(_missing(c.user), []), *((n["text"], [n]) for n in close)], follow, "The lines below the answer are the closest I found." if close else None, case_id=only)}
     problem = s["problem"] or ("I could not prove the answer of the AI, so I show the records instead." if c.model else "No AI model is connected, so I show the records that fit best.")
     rows = notes[:1] if notes[0]["topic"] == "guide" else notes[:3]  # a part of a guide is a whole answer already
@@ -175,7 +184,7 @@ def show(s: Turn, runtime: Runtime[Person]) -> dict[str, Any]:
 
 def remember(s: Turn) -> dict[str, Any]:
     """Only the question and its cases stay in the memory. The notes do not."""
-    talk = [] if s["reply"]["kind"] == "refused" else [{"question": s["question"], "open_case": s["open_case"], "about": s["about"]}]
+    talk = [] if s["reply"]["kind"] in ("refused", "talk") else [{"question": s["question"], "open_case": s["open_case"], "about": s["about"]}]
     return {"talk": talk, "reply": {**s["reply"], "steps": s["steps"]}, "notes": [], "raw": {}, "good": [], "unproven": []}
 
 
@@ -192,7 +201,7 @@ def _can_write(s: Turn, runtime: Runtime[Person]) -> str:
 
 def _again(s: Turn) -> str:
     """One more try, if there is something new to try and enough time."""
-    if s["good"] or s["tries"] >= TRIES or time.monotonic() - s["started"] > ALL_SECONDS / 2:
+    if s["good"] or s["raw"].get("outside") is True or s["tries"] >= TRIES or time.monotonic() - s["started"] > ALL_SECONDS / 2:
         return "show"
     return "find" if s["unproven"] or _words(s["raw"]) else "show"
 
@@ -224,7 +233,7 @@ def forget(user_id: str) -> None:
 
 
 async def answer(user: Any, question: str, before: str | None, open_case: str | None, world: dict[str, Any], model: Any, talk: str | None = None) -> dict[str, Any]:
-    start, person = {"question": question, "before": before, "open_case": open_case}, Person(user, world, model)
+    start, person = {"question": a.without_hello(question), "before": before, "open_case": open_case}, Person(user, world, model)
     if not talk:
         return (await WITHOUT.ainvoke(start, context=person))["reply"]
     key = f"{user.id}|{talk}"  # nobody can read on in the talk of somebody else

@@ -21,33 +21,28 @@ function useAction(onChanged: Props['onChanged']) {
   return { busy, error, setError, run };
 }
 
-/** The other side offers less. Both ways are shown side by side. Every number comes from the API, and the screen gives no advice. */
+/** The other side offers less. Only compliance decides about it, with both ways side by side. Every number comes from the API, and the screen gives no advice. */
 export function SettlementPanel({ caseId, offer, over, onChanged }: Omit<Props, 'extras'> & { offer: Offer }) {
-  const [reason, setReason] = useState('');
-  const { busy, error, setError, run } = useAction(onChanged);
+  const [note, setNote] = useState('');
+  const { busy, error, run } = useAction(onChanged);
   const { may } = useMay();
-  const go = offer.keep_asking, more = offer.better_by_minor > 0;
-  const choose = (e: FormEvent) => {
-    e.preventDefault();
-    if (!reason.trim()) return setError('Write why this offer is good enough.');
-    void run(() => api.chooseOffer(caseId, offer.id, reason.trim()), 'The Ask agent is writing a settlement letter. Nothing is agreed until a person approves it.');
-  };
-  return <section className="panel deal" aria-label="Offer">
+  const go = offer.keep_asking, more = offer.better_by_minor > 0, mine = may('settle'), open = offer.status === 'open' && !over;
+  return <section className="panel deal" id="offer" aria-label="Offer" tabIndex={-1}>
     <h2>{offer.status === 'accepted' ? `Settled for ${inr(offer.amount_minor)}` : `The other side offers ${inr(offer.amount_minor)}`}</h2>
-    <div className="ways">
-      <div className={offer.status !== 'open' ? 'picked' : ''}><h3><Icon name="same" />Take the offer</h3><p className="way-sum">{inr(offer.amount_minor)}</p>
-        <p>We give up {inr(offer.gives_up_minor)}.</p></div>
-      <div><h3><Icon name="negotiation" />Keep asking for all of it</h3><p className="way-sum">{inr(go.expected_net_minor)}</p>
-        <p>This is what we expect to keep: {inr(go.recoverable_minor)}, with a {go.probability_pct}% chance, less {inr(go.remaining_cost_minor)} still to spend.</p></div></div>
-    {offer.status === 'open' && !over && !may('choose_offer') && <p className="notice">The specialist chooses between the two. A settlement of this size then needs {offer.approvers.length ? offer.approvers.join(' or ') : 'a higher limit than anyone has now'}.</p>}
-    {offer.status === 'open' && !over && may('choose_offer') && <form onSubmit={choose}>
-      <p>The offer is {offer.better_by_minor === 0 ? 'the same as' : <><b>{inr(Math.abs(offer.better_by_minor))} {more ? 'more' : 'less'}</b> than</>} what we expect to keep if we go on.</p>
-      <label htmlFor="deal-reason">Why take this offer?</label>
-      <textarea id="deal-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} />
+    {!mine ? <p className="muted">{offer.status === 'accepted' ? 'Compliance settled this case.' : offer.status === 'chosen' ? 'Compliance takes this offer. A manager must agree before anything is sent.' : 'Compliance decides about this offer. You do not need to do anything here.'}</p> : <>
+      <div className="ways">
+        <div className={offer.status !== 'open' ? 'picked' : ''}><h3><Icon name="same" />Take the offer</h3><p className="way-sum">{inr(offer.amount_minor)}</p>
+          <p>We give up {inr(offer.gives_up_minor)}.</p></div>
+        <div><h3><Icon name="negotiation" />Keep asking for all of it</h3><p className="way-sum">{inr(go.expected_net_minor)}</p>
+          <p>This is what we expect to keep: {inr(go.recoverable_minor)}, with a {go.probability_pct}% chance, less {inr(go.remaining_cost_minor)} still to spend.</p></div></div>
+      {open && <><p>The offer is {offer.better_by_minor === 0 ? 'the same as' : <><b>{inr(Math.abs(offer.better_by_minor))} {more ? 'more' : 'less'}</b> than</>} what we expect to keep if we go on.</p>
+        {offer.waiting === false ? <p className="notice">A payment or another step comes first. After that you can decide about this offer.</p> : <>
+          <label htmlFor="deal-note">Note (not needed)</label><textarea id="deal-note" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
+          {!offer.approvers.length && <p className="notice">This offer is above the limit of compliance, so nobody can take it now.</p>}
+          <div className="btns" style={{ marginTop: 14 }}><button className="btn main" disabled={busy || !offer.approvers.length} onClick={() => void run(() => api.chooseOffer(caseId, offer.id, note.trim()), 'The Ask agent is writing the settlement letter. Then you sign the agreement.')}>Take the offer</button>
+            <button className="btn" disabled={busy} onClick={() => void run(() => api.refuseOffer(caseId, offer.id, note.trim()), 'We keep asking for all of it. The specialist decides about our answer now.')}>Keep asking for all of it</button></div></>}</>}
       {error && <div className="error" role="alert">{error}</div>}
-      <div className="btns" style={{ marginTop: 14 }}><button className="btn main" disabled={busy}>Prepare a settlement letter</button></div>
-      <p className="muted small">To keep asking, approve the reply below instead. A settlement of this size needs {offer.approvers.length ? offer.approvers.join(' or ') : 'a higher limit than anyone has now'}.</p></form>}
-    {offer.status === 'chosen' && <p className="notice">A settlement letter was asked for. It needs the approval of {offer.approvers.join(' or ')}. Until then the full amount stays open.</p>}
+      {offer.status === 'chosen' && <p className="notice">The settlement needs your signature, and then the approval of the manager. Until then the full amount stays open.</p>}</>}
   </section>;
 }
 

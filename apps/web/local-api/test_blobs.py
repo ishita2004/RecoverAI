@@ -14,9 +14,10 @@ import blobs
 import guides
 import server
 from test_database import NOWHERE
-from test_server import as_user
+from test_server import as_user, pending
 
 PORT = 55100
+ALL_CASES = server.sample_cases.all_cases
 # The name and the key of the emulator are public and the same for everybody: https://learn.microsoft.com/azure/storage/common/storage-use-azurite
 KEY = "Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/K1SZFPTOtr/KBHBeksoGMGw=="
 WRONG = base64.b64encode(b"a wrong key" * 6).decode()
@@ -118,3 +119,29 @@ def test_papers_are_copied_and_stay_private(start, monkeypatch, capsys):
     assert box.send(moved, b"My own paper", "text/plain") == moved  # the same paper again changes nothing
     monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING", setting(WRONG))
     assert blobs.main(["check"]) == 1 and WRONG not in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not _emulator(), reason="the Azure storage emulator does not run, see the top of this file")
+def test_a_settlement_is_saved_in_the_folder_of_its_claim(start, monkeypatch):
+    monkeypatch.setattr(server.sample_cases, "all_cases", lambda day: [s for s in ALL_CASES(day) if s.id == "C-1031"])
+    monkeypatch.setenv("AZURE_STORAGE_CONNECTION_STRING", setting(KEY))
+    monkeypatch.setenv("AZURE_STORAGE_CONTAINER", f"test-{os.urandom(4).hex()}")
+    post = lambda path, body, user: client.post(path, headers=as_user(user), json=body)  # noqa: E731
+    settled = lambda: {b.name for b in blobs.Blobs()._open().list_blobs() if "/settlement_" in b.name}  # noqa: E731
+    with start() as client:
+        pending(client, "reply_issue", "C-1031")
+        offer = client.get("/cases/C-1031/extras", headers=as_user(5)).json()["offer"]["id"]
+        assert post(f"/cases/C-1031/offers/{offer}/choose", {"reason": ""}, 5).status_code == 202
+        p = pending(client, "settlement", "C-1031")
+        assert post(f"/proposals/{p['id']}/sign", {"name": "Priya Das", "agree": True}, 5).status_code == 201
+        a, signed = server.X.agreements["C-1031"], {"case_id": "C-1031", "name": "Meera Joshi", "agree": True}
+        time.sleep(6)  # one round of the copy job
+        assert settled() == set()  # nothing before the manager agrees
+        assert post("/cases/C-1031/agreement/decision", {"decision": "approve"}, 2).status_code == 201
+        wait_for(lambda: a.get("online", {}).get("state") == "their_signature")
+        names = [f"CL-1031/settlement_letter_{p['id']}.pdf", f"CL-1031/settlement_agreement_{a['id']}.pdf"]
+        assert settled() == set(names) and client.get("/cases/C-1031/agreement", headers=as_user(5)).json()["agreement"]["online"] == names
+        first = blobs.Blobs().get(names[1])
+        wait_for(lambda: client.post("/other-side/sign", json=signed).status_code == 201)
+        wait_for(lambda: a["online"]["state"] == "complete")
+        assert settled() == set(names) and blobs.Blobs().get(names[1]) != first and blobs.Blobs().get(names[1]).startswith(b"%PDF")  # now with both signatures

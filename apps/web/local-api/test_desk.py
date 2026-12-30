@@ -29,6 +29,7 @@ def day(client, user):
 def test_each_person_gets_exactly_the_decisions_the_rules_allow(client):
     waiting = [(p["case_id"], p["decision_type"], p["output"]["proposal"].get("amount_minor", 0)) for c in get(client, "/cases")["items"]
                for p in get(client, f"/cases/{c['id']}/proposals")["items"] if p["status"] == "pending"]
+    waiting = [(c, "settlement", 18000000) if (c, t) == ("C-1031", "reply_issue") else (c, t, a) for c, t, a in waiting]  # their offer is decided first
     assert len(waiting) > 8
     for n, u in enumerate(server.USERS.values(), start=1):
         if u.role == "admin":  # sees no claims, see test_roles.py

@@ -65,7 +65,8 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[], events: Case
     case 'found_in_old_claims': return line('Found this claim among old closed ones', null, { note: 'Nobody had asked the other side to pay.' });
     case 'details_added': return line(d.other_side ? `Named the other side: ${d.other_side}` : 'Added details about the other side', null, { note: [d.same_company === 'yes' && 'Also insured with us.', d.injury === 'yes' && 'Someone was hurt.'].filter(Boolean).join(' ') || undefined });
     case 'offer_received': return line(`Offered ${money(d.amount_minor)} to end the matter`, 'reply', { figure: money(d.amount_minor) });
-    case 'offer_chosen': return line(`Asked for a settlement letter for ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
+    case 'offer_chosen': return line(`Took the offer of ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
+    case 'offer_refused': return line(`Did not take the offer of ${money(d.amount_minor)}`, 'reply', { note: d.reason ? `“${d.reason}”` : 'We keep asking for all of it.' });
     case 'agent_asked_again': return line(`Asked the ${AGENTS[d.agent as Agent] ?? ''} agent to try again`, null);
     case 'document_changed': {
       const kind = words(String(d.type ?? 'paper')).toLowerCase(), old = `${kind} ${d.document_id}`;
@@ -76,6 +77,8 @@ function toLine(e: CaseEvent, c: CaseDetail, proposals: Proposal[], events: Case
     case 'plain_letter_asked': return line('Asked for a plain letter, made without AI', null);
     case 'court_asked': return line('Asked to take this case to court', 'reply', { note: d.reason ? `“${d.reason}”` : undefined });
     case 'court_notice': return line(d.status === 'sent' ? 'The court notice was sent' : 'The court notice could not be sent', 'reply', { sent: d.status === 'sent' });
+    case 'agreement_signed': return line(isPerson ? `Signed the settlement agreement for ${money(d.amount_minor)}` : `${d.name} signed the settlement agreement for the other side`, 'reply', { note: isPerson ? 'It waits for the manager. Nothing is sent before that.' : undefined, decision: isPerson });
+    case 'agreement_checked': return line(d.decision === 'approve' ? 'Approved the settlement agreement' : 'Did not agree to the settlement', 'reply', { note: d.reason ? `“${d.reason}”` : undefined, decision: true });
     case 'injury_added': return line(`Entered ${money(d.amount_minor)} paid for an injury, kept apart from this claim`, null);
     case 'injury_decided': return line(d.decision === 'follow_up' ? 'Injury money: follow it up as its own case' : 'Injury money: leave it out', null, { note: d.reason ? `“${d.reason}”` : undefined, decision: true });
     case 'document_added': return line('', e.actor === 'other_side' ? 'reply' : null, { docs: [words(String(d.type ?? 'document')).toLowerCase()] });

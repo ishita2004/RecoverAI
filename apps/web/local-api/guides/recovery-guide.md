@@ -26,7 +26,7 @@ Look at the time limit of the case first. If there is time left, contact the ins
 Press Escalate to court on the page of the case and say yes to "Are you sure?". This works only after our first letter was sent. The specialist or the manager can do it, and then the manager and legal must both approve.
 
 ## If the other side makes an offer
-Compare the offer with what we expect to keep if we go on. The page of the case shows both numbers. Only a person whose limit covers the amount may approve a settlement.
+Compare the offer with what we expect to keep if we go on. The page of the case shows both numbers. Compliance decides about an offer and signs the settlement, and a manager must approve it. Our usual answer to the other side waits until then.
 
 ## If an agent is stuck
 Read the reason on the page of the case. Add the missing paper or press Try again. If a wrong paper was added, the specialist can replace it with Edit under Papers, and the agents can read the papers again.

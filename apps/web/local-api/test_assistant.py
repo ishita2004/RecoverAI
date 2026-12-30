@@ -125,8 +125,8 @@ def test_when_the_model_does_not_answer_the_records_do(client, monkeypatch):
 
 def test_it_says_when_the_papers_do_not_say_it(client, monkeypatch):
     a = with_model(client, monkeypatch, Says(found=False), SPECIALIST, "What colour was the shirt of the truck driver?", "C-1038")
-    assert a["kind"] == "not_found" and a["answer"][0]["text"] == "The papers, records and guides do not say this."
-    assert ask(client, SPECIALIST, "weather tomorrow?")["kind"] == "not_found"
+    assert a["kind"] == "not_found" and a["answer"][0]["text"].startswith("I did not find this in the papers, records or guides.")
+    assert ask(client, SPECIALIST, "weather tomorrow?")["kind"] == "talk"
     assert text(ask(client, SPECIALIST, "What about C-9999?")) == "There is no case C-9999."
 
 

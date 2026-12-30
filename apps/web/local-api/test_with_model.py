@@ -13,7 +13,7 @@ from PIL import Image, ImageDraw, ImageFont
 import re
 
 import server
-from test_server import as_user, decide, get, pending, reject, wait_stage
+from test_server import as_user, decide, get, keep_asking, pending, reject, wait_stage
 
 SEEN, ASKED, MODE = [], [], {"status": 200, "busy": 0, "eligibility": "eligible"}
 FORMATS: set[str] = set()  # the answer formats that were asked for
@@ -255,6 +255,7 @@ def test_an_amount_of_the_other_side_never_reaches_the_model(client):
     asked = json.loads(ASKED[-1])["messages"][1]["content"]
     assert "10,000" not in asked and "50%" not in asked and "We offer a lower amount, the fault is another share yours." in asked
     assert "We offer Rs 10,000" in next(m["text"] for m in letters_of(client, case)["talk"] if m["kind"] == "offer")  # a person sees the real words
+    keep_asking(client, case)
     reject(client, p, "x")
 
 

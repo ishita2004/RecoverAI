@@ -64,7 +64,7 @@ const People = () => <Page title="People and access" about="Who works here, and 
   <PeopleList d={d} reload={reload} />
   <div className="panel"><h2>What each role sees</h2><Table head={['Role', 'Pages', 'What they do']}>{Object.entries(WORK).map(([role, w]) => <tr key={role}><td><b>{words(role)}</b></td><td>{w.pages.map(([, name]) => name).join(', ')}</td><td>{w.does}</td></tr>)}</Table></div>
   <div className="panel"><h2>Who approves what</h2><Table head={['Decision', 'Approver']}>{d.approvers.map((a) => <tr key={a.decision_type}><td>{DECISIONS[a.decision_type]}</td><td>{a.roles.map((r) => words(r)).join(' and ')}</td></tr>)}
-    <tr><td>{DECISIONS.settlement}</td><td>Anyone whose limit covers the amount. The limits are on the Settings page.</td></tr></Table></div></>}</Page>;
+    <tr><td>{DECISIONS.settlement}</td><td>Compliance signs, then a manager approves. The limit is on the Settings page.</td></tr></Table></div></>}</Page>;
 
 /** The admin sees that something happened on a case, but does not open the case. */
 function CaseLink({ id }: { id: string }) {

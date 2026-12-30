@@ -85,6 +85,7 @@ import guides  # noqa: E402
 import backup  # noqa: E402
 import cautions  # noqa: E402
 import cheat  # noqa: E402
+import agreement  # noqa: E402
 import court  # noqa: E402
 import database  # noqa: E402
 import before_send  # noqa: E402
@@ -129,7 +130,7 @@ LOGIN = "choose"  # choose, password or code. Set only when this file is started
 log = logging.getLogger("recoverai.local_api")
 
 # The business has not decided the authority limits. These are testing values, only used for a settlement.
-SETTLEMENT_LIMITS = {"specialist": 200_000_00, "manager": 1_000_000_00}
+SETTLEMENT_LIMITS = {"compliance": 1_000_000_00}  # only compliance settles, and a manager must agree
 USERS = {u.id: u for u in (User(f"U-{i}", f"{name.split()[0].lower()}@example.com", name, role, SETTLEMENT_LIMITS.get(role, 0)) for i, (name, role) in enumerate(
     [("Asha Menon", "specialist"), ("Imran Shaikh", "manager"), ("Leela Nair", "legal"),
      ("Tom Dsouza", "finance"), ("Priya Das", "compliance"), ("Dev Rao", "admin")], start=1))}
@@ -258,8 +259,16 @@ def _score_case(case_id: str, *more: dict[str, Any]) -> dict[str, Any]:
 
 
 def _offer(case_id: str, *statuses: str) -> dict[str, Any] | None:
-    """The newest offer of the other side with one of these statuses: open, chosen, accepted or replaced (our words, Q-O5)."""
+    """The newest offer of the other side with one of these statuses: open, chosen, accepted, refused or replaced (our words, Q-O5)."""
     return next((o for o in reversed(STORE._cases[case_id]["offers"]) if o["status"] in statuses), None)
+
+
+def _open_offer(case_id: str) -> dict[str, Any] | None:
+    """An offer that compliance must decide about now. Until then our usual answer waits. Money that has arrived is looked at first."""
+    f = STORE._cases[case_id]
+    if f["case"]["stage"] != "negotiate" or X.courts.get(case_id, {}).get("state") in ("sending", "sent") or any(p["match_status"] == "not_checked" for p in f["payments"]):
+        return None
+    return _offer(case_id, "open")
 
 
 def _cautions(case_id: str) -> list[dict[str, Any]]:
@@ -291,6 +300,7 @@ class Extra:
         self.earlier: dict[str, dict[str, list[Any]]] = {}  # case_id -> suggestions and runs from before the agents started again
         self.online: dict[str, str] = {}                  # document_id -> the name of its copy in Azure (blobs.py)
         self.courts: dict[str, dict[str, Any]] = {}       # case_id -> the newest wish to go to court (court.py)
+        self.agreements: dict[str, dict[str, Any]] = {}   # case_id -> the newest signed settlement agreement (agreement.py)
         self.access: list[dict[str, Any]] = []            # who lost or got back the access, oldest first (people.py)
         self.seals: list[str] = []                        # one for each record of the history (history.py)
         self.ready = False                                # True once the times of the sample cases are final
@@ -569,6 +579,13 @@ def _place_online(document_id: str, content_type: str) -> str:
     return blobs.place("other", "paper", document_id, content_type)
 
 
+def _settlement_files(a: dict[str, Any]) -> list[tuple[str, bytes]]:
+    """Our settlement letter and the agreement, for the folder of the claim."""
+    claim, said = STORE._cases[a["case_id"]]["case"]["claim_id"], STORE.proposal(a["proposal_id"])["output"]["letter_text"]
+    return [(blobs.place(claim, "settlement_letter", a["proposal_id"], "application/pdf"), agreement.letter_pdf(a["case_id"], said)),
+            (blobs.place(claim, "settlement_agreement", a["id"], "application/pdf"), agreement.pdf(a, True))]
+
+
 async def _copy_papers_online() -> None:
     """In the background, one after the other, so nobody waits for Azure. A paper that Azure did not take is tried again.
     A copy with a name of the first version moves to the folder of its claim. The company guides go first."""
@@ -586,6 +603,14 @@ async def _copy_papers_online() -> None:
                 await asyncio.sleep(blobs.PAUSE)
                 break
             X.online[document_id] = name
+            _save()
+        # After the manager's yes, and once more when the other side has signed: then the same file has both signatures.
+        for a in [a for a in X.agreements.values() if a["state"] in ("their_signature", "complete") and a.get("online", {}).get("state") != a["state"]]:
+            state, files = a["state"], _settlement_files(a)
+            if not all([await asyncio.to_thread(X.blobs.keep, name, data, "application/pdf") for name, data in files]):
+                await asyncio.sleep(blobs.PAUSE)
+                break
+            a["online"] = {"state": state, "names": [name for name, _ in files]}
             _save()
         await asyncio.sleep(5)
 
@@ -713,9 +738,12 @@ async def _bad_request(_: Request, e: RequestValidationError) -> JSONResponse:
 
 # What each role may do in the whole app. The website shows the same in src/roles.ts. Who approves which decision is role D's rule.
 ADMIN_ONLY_SEES = {"me", "logout", "admin", "history", "assistant", "guides"}  # no claims. The assistant looks at the role itself.
-COMPLIANCE_POSTS = {"logout", "cheat", "assistant"}         # reads everything and changes nothing. The tricks run on a copy.
+COMPLIANCE_POSTS = {"logout", "cheat", "assistant", "notifications"}  # reads everything. The tricks run on a copy.
+# All that compliance changes in a case: the settlement. Role D's rule still says no to every other decision.
+COMPLIANCE_DECIDES = {"/cases/{case_id}/offers/{offer_id}/choose", "/cases/{case_id}/offers/{offer_id}/refuse", "/proposals/{proposal_id}/sign", "/proposals/{proposal_id}/decision", "/proposals/{proposal_id}/letter-check"}
 WHO_MAY = {"/claims/import": {"specialist"}, "/cases/{case_id}/details": {"specialist"}, "/finder": {"specialist", "manager"},
            "/cases/{case_id}/documents/{document_id}/edit": {"specialist"}, "/cases/{case_id}/read-again": {"specialist"}, "/cases/{case_id}/fault-share": {"specialist"},
+           "/cases/{case_id}/agreement/decision": {"manager"},
            "/finder/claims": {"specialist", "manager"}, "/finder/{claim_id}/open": {"specialist", "manager"}}
 
 
@@ -724,7 +752,7 @@ def _role_may(role: str, method: str, route: str) -> bool:
     if role == "admin":
         return first in ADMIN_ONLY_SEES
     if role == "compliance" and method == "POST":
-        return first in COMPLIANCE_POSTS
+        return first in COMPLIANCE_POSTS or route in COMPLIANCE_DECIDES
     return role in WHO_MAY.get(route, {role})
 
 
@@ -994,13 +1022,23 @@ def _with_court(f: dict[str, Any]) -> dict[str, Any]:
     c = _court(f["case"]["id"])
     if c and c["state"] == "asked" and f["case"]["stage"] in OPEN_STAGES:
         f["proposals"].append({**STORE.proposal(c["proposal_id"]), "roles": c["waits_for"]})
+    if (a := _agreement(f["case"]["id"])) and a["state"] == "manager":  # signed, so it waits for the manager and not for compliance
+        next(p for p in f["proposals"] if p["id"] == a["proposal_id"]).update(roles=["manager"], role_is_enough=True)
     return f
+
+
+def _agreement(case_id: str) -> dict[str, Any] | None:
+    """The newest settlement agreement. A signed one ends when its letter was withdrawn, for example because the case goes to court."""
+    a = X.agreements.get(case_id)
+    if a and a["state"] == "manager" and STORE.proposal(a["proposal_id"])["status"] != "pending":
+        a["state"] = "cancelled"
+    return a if a and (a["state"] in ("manager", "their_signature", "complete") or (a["state"] == "rejected" and _offer(case_id, "open"))) else None
 
 
 def _next_step(case_id: str, case_file: dict[str, Any], user: User) -> dict[str, Any] | None:
     if case_id in X.running or case_id in X.again:
         return None
-    return next_step.next_step(user, _people(), case_file, X.outputs, [e for e in STORE.events if e["case_id"] == case_id], _offer(case_id, "open"), _reply_words(case_id), _court(case_id))
+    return next_step.next_step(user, _people(), case_file, X.outputs, [e for e in STORE.events if e["case_id"] == case_id], _open_offer(case_id), _reply_words(case_id), _court(case_id), _agreement(case_id))
 
 
 @app.get("/cases/{case_id}/next")
@@ -1341,7 +1379,19 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
         raise ApiError(409, "conflict", "A decision was already recorded for this suggestion.")
     if p["decision_type"] == "legal_action":
         return await _decide_court(p, body, user)
-    payload = p["output"]
+    if p["decision_type"] == "settlement" and (a := _agreement(p["case_id"])) and a["state"] == "manager":
+        raise ApiError(409, "conflict", "The agreement is signed. It waits for the manager now.")
+    if p["decision_type"] == "settlement" and body.decision != "reject" and may_approve(user.role, user.authority_limit_minor, "settlement", p["output"]["amount_minor"]):
+        raise ApiError(409, "signature_needed", "A settlement needs your signature. Sign the settlement agreement to approve it.")
+    _check_decision(p, body, user)
+    if p["decision_type"] == "reply_issue" and _open_offer(p["case_id"]):
+        raise ApiError(409, "conflict", "Compliance decides about their offer first. After that you can decide about this letter.")
+    return await _store_decision(p, body, user)
+
+
+def _check_decision(p: dict[str, Any], body: DecisionRequest, user: User) -> dict[str, Any]:
+    """May this person decide this, and is it complete? Gives back the version that is decided. It stores nothing."""
+    proposal_id, payload = p["id"], p["output"]
     letter = p["agent"] == "negotiation" and body.decision != "reject"
     if letter and X.courts.get(p["case_id"], {}).get("state") in ("sending", "sent"):
         raise ApiError(409, "conflict", "This case is in court, so no other letter goes out. You can reject this one.")
@@ -1366,7 +1416,12 @@ async def record_decision(proposal_id: str, body: DecisionRequest, user: User = 
             raise ApiError(400, "invalid_request", f"The confidence is {limit['score']} of 100, which supports {limit['pct']}% at most. Write why you approve {payload['third_party_fault_pct']}%.")
     if letter and (wrong := [i for i in _letter_items(p, payload["letter_text"]) if i["level"] == "must"]):
         raise ApiError(400, "letter_not_ready", f"The letter is not ready. {wrong[0]['title']}" + (f": “{wrong[0]['quote']}”." if wrong[0]["quote"] else ".") + (f" And {len(wrong) - 1} more." if len(wrong) > 1 else ""))
+    return payload
 
+
+async def _store_decision(p: dict[str, Any], body: DecisionRequest, user: User) -> dict[str, Any]:
+    """After _check_decision, and without an `await` in between."""
+    proposal_id, payload = p["id"], body.changed_output if body.decision == "change" else p["output"]
     case_id, now = p["case_id"], datetime.now(UTC)
     STORE.record_decision(proposal_id, body.decision, body.changed_output if body.decision == "change" else None)
     for fact in STORE._cases[case_id]["facts"]:
@@ -1481,6 +1536,109 @@ async def _send_court_notice(case_id: str) -> None:
     sent = answer.get("status") == "sent"
     c.update(state="sent" if sent else "failed", sent_at=datetime.now(UTC).isoformat() if sent else None, problem=None if sent else "The notice could not be sent. Escalate again to try once more.")
     STORE.add_event(case_id, "worker", "court_notice", {"proposal_id": c["proposal_id"], "status": answer.get("status", "failed"), "reason": answer.get("reason")})
+
+
+# ------------------------------------------------------------------ the settlement agreement (PROPOSED by role A)
+
+class Signature(Strict):
+    name: str = Field(min_length=3, max_length=80)
+    strokes: list[list[int]] = Field(default=[], max_length=60)  # the drawn signature. Without one, the typed name is the signature.
+    agree: Literal[True]
+
+
+class Sign(Signature):
+    reason: str = Field("", max_length=2000)
+    changed_output: dict[str, Any] | None = None
+
+
+class AgreementDecision(Strict):
+    decision: Literal["approve", "reject"]
+    reason: str = Field("", max_length=500)
+
+
+def _signed(body: Signature, role: str | None = None) -> dict[str, Any]:
+    if agreement.drawing(body.strokes) is None:
+        raise ApiError(400, "invalid_request", "The drawn signature could not be read. Clear it and draw it again.")
+    return {"name": " ".join(body.name.split()), "role": role, "at": datetime.now(UTC).isoformat(), "strokes": body.strokes}
+
+
+@app.get("/cases/{case_id}/agreement")
+async def agreement_state(case_id: str, _: User = Depends(signed_in)):
+    """`draft` is the text to sign, while a settlement letter waits for the signature of compliance."""
+    f, a, view = _case_file(case_id), _agreement(case_id), None
+    waiting = next((p for p in f["proposals"] if p["status"] == "pending" and p["decision_type"] == "settlement"), None)
+    if a:
+        view = {**{k: a[k] for k in ("id", "state", "proposal_id", "amount_minor", "text", "code", "theirs", "check")}, "online": a.get("online", {}).get("names", []), "ours": {k: v for k, v in a["ours"].items() if k != "user_id"}}
+    return {"case_id": case_id, "agreement": view, "draft": agreement.text(f, waiting["output"]["amount_minor"]) if waiting and not (a and a["state"] == "manager") else None}
+
+
+@app.post("/proposals/{proposal_id}/sign", status_code=201)
+async def sign_settlement(proposal_id: str, body: Sign, user: User = Depends(signed_in)):
+    """Compliance signs. That is its approval of the settlement letter, but nothing goes out before a manager agrees."""
+    p = _find_proposal(proposal_id)
+    old = _agreement(p["case_id"])
+    if p["status"] != "pending" or p["decision_type"] != "settlement" or (old and old["state"] == "manager"):
+        raise ApiError(409, "conflict", "There is no settlement here that waits for a signature.")
+    case_id, decision = p["case_id"], DecisionRequest(decision="change" if body.changed_output else "approve", reason=body.reason, changed_output=body.changed_output)
+    payload = _check_decision(p, decision, user)
+    if not agreement.same_name(body.name, user.name):
+        raise ApiError(400, "invalid_request", f"Type your own name as it is written here: {user.name}.")
+    said, ours = agreement.text(_case_file(case_id), payload["amount_minor"]), {**_signed(body, user.role), "user_id": user.id}
+    a = X.agreements[case_id] = {"id": STORE._next("AG"), "case_id": case_id, "state": "manager", "proposal_id": proposal_id, "amount_minor": payload["amount_minor"],
+                                 "text": said, "code": agreement.code(said), "ours": ours, "decision": decision.model_dump(), "check": None, "theirs": None}
+    STORE.add_event(case_id, user.id, "agreement_signed", {"agreement_id": a["id"], "proposal_id": proposal_id, "amount_minor": payload["amount_minor"]})
+    return await agreement_state(case_id, user)
+
+
+@app.post("/cases/{case_id}/agreement/decision", status_code=201)
+async def decide_agreement(case_id: str, body: AgreementDecision, user: User = Depends(signed_in)):
+    """The manager. A yes sends the letter with the approval of compliance. A no rejects the letter, and the offer is open again."""
+    _case_file(case_id)
+    a, yes = _agreement(case_id), body.decision == "approve"
+    if not a or a["state"] != "manager":
+        raise ApiError(409, "conflict", "No settlement agreement waits for the manager on this case.")
+    if not yes and not body.reason.strip():
+        raise ApiError(400, "invalid_request", "Write why you do not agree.")
+    p, signer = STORE.proposal(a["proposal_id"]), USERS[a["ours"]["user_id"]]
+    if yes:
+        age = datetime.now(UTC) - datetime.fromisoformat(a["ours"]["at"])
+        for wrong, said in ((signer.id in people.removed(X.access), f"{signer.name} has no access any more."), (agreement.code(a["text"]) != a["code"], "The text was changed after it was signed."),
+                            (age > timedelta(days=APPROVAL_DAYS), f"The signature is older than {APPROVAL_DAYS} days.")):
+            if wrong:
+                raise ApiError(409, "conflict", f"{said} You can only reject it, and then it must be signed again.")
+        decision = DecisionRequest(**a["decision"])
+        _check_decision(p, decision, signer)
+    else:
+        decision = DecisionRequest(decision="reject", reason=f"The manager did not agree: {body.reason.strip()}", changed_output=None)
+    # No `await` from here until the decision is stored, so two clicks cannot both count.
+    a.update(state="their_signature" if yes else "rejected", check={"name": user.name, "at": datetime.now(UTC).isoformat(), "decision": body.decision, "reason": body.reason.strip()})
+    STORE.add_event(case_id, user.id, "agreement_checked", {"agreement_id": a["id"], "proposal_id": p["id"], "decision": body.decision, "reason": body.reason.strip()})
+    await _store_decision(p, decision, signer if yes else user)
+    return await agreement_state(case_id, user)
+
+
+def _agreement_pdf(a: dict[str, Any], for_us: bool) -> Response:
+    try:
+        data = agreement.pdf(a, for_us)
+    except ModuleNotFoundError:
+        raise ApiError(503, "not_ready", "The PDF needs one more package. Close the app and start it again with start-local.cmd.") from None
+    return Response(data, media_type="application/pdf", headers={"Content-Disposition": f'attachment; filename="Settlement-agreement-{a["case_id"]}.pdf"'})
+
+
+@app.get("/cases/{case_id}/agreement.pdf")
+async def agreement_file(case_id: str, _: User = Depends(signed_in)):
+    _case_file(case_id)
+    if not (a := _agreement(case_id)):
+        raise ApiError(404, "not_found", "This case has no settlement agreement.")
+    return _agreement_pdf(a, True)
+
+
+def _their_agreement(case_id: str) -> dict[str, Any] | None:
+    """The agreement as the other side may see it: only after the manager agreed and our letter has arrived."""
+    a = _agreement(case_id)
+    if not a or a["state"] not in ("their_signature", "complete") or not any(X.records.approvals[m["unique_key"].split(":")[1]].proposal_id == a["proposal_id"] for m in X.systems.mailbox.received):
+        return None
+    return a
 
 
 # ------------------------------------------------------------------ the letter check and a new try (PROPOSED by role A)
@@ -1753,7 +1911,7 @@ async def extras(case_id: str, _: User = Depends(signed_in)):
         net = expected_net(ask, case["probability_pct"], case["remaining_cost_minor"])
         view = {**{k: offer[k] for k in ("id", "amount_minor", "status", "document_id")}, "created_at": _z(offer["created_at"]), "gives_up_minor": ask - offer["amount_minor"],
                 "keep_asking": {"recoverable_minor": ask, "probability_pct": case["probability_pct"], "remaining_cost_minor": case["remaining_cost_minor"], "expected_net_minor": net},
-                "better_by_minor": offer["amount_minor"] - net, "approvers": _with_limit(offer["amount_minor"])}
+                "better_by_minor": offer["amount_minor"] - net, "approvers": _with_limit(offer["amount_minor"]), "waiting": _open_offer(case_id) is offer}
     injury = X.injuries.get(case_id)
     if injury:
         fault = case["third_party_fault_pct"]
@@ -1765,24 +1923,41 @@ class Reason(Strict):
     reason: str = Field(max_length=2000)
 
 
-@app.post("/cases/{case_id}/offers/{offer_id}/choose", status_code=202)
-async def choose_offer(case_id: str, offer_id: str, body: Reason, user: User = Depends(signed_in)):
-    """Asks the agent for a settlement letter instead of the usual answer. Nothing is agreed until a person with a high enough limit approves that letter."""
+def _offer_to_decide(case_id: str, offer_id: str, user: User) -> tuple[dict[str, Any], dict[str, Any]]:
     case_file, offer = _case_file(case_id), _offer(case_id, "open")
-    if not may_approve(user.role, user.authority_limit_minor, "reply_issue", 0):
-        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Nothing was changed.")
-    if not body.reason.strip():
-        raise ApiError(400, "invalid_request", "Write why this offer is good enough.")
+    if user.role not in SETTLEMENT_LIMITS:
+        raise ApiError(403, "not_allowed", f"Your role ({user.role}) cannot do this. Only compliance decides about an offer. Nothing was changed.")
     if not offer or offer["id"] != offer_id:
         raise ApiError(409, "conflict", "This offer is not open any more.")
-    if case_id in X.running or case_file["case"]["stage"] != "negotiate":
+    if case_id in X.running or not _open_offer(case_id):
         raise ApiError(409, "conflict", "An agent is still working on this case, or a payment came in. Try again in a moment.")
+    return case_file, offer
+
+
+@app.post("/cases/{case_id}/offers/{offer_id}/choose", status_code=202)
+async def choose_offer(case_id: str, offer_id: str, body: Reason, user: User = Depends(signed_in)):
+    """Compliance takes the offer: the agent writes a settlement letter instead of the usual answer. Nothing is agreed until compliance signs and a manager agrees."""
+    case_file, offer = _offer_to_decide(case_id, offer_id, user)
+    if not may_approve(user.role, user.authority_limit_minor, "settlement", offer["amount_minor"]):
+        raise ApiError(403, "not_allowed", f"This offer is above your limit of {letters.checks.format_inr(user.authority_limit_minor)}. Nothing was changed.")
     waiting = next((p for p in case_file["proposals"] if p["status"] == "pending"), None)
     offer["status"] = "chosen"
-    STORE.add_event(case_id, user.id, "offer_chosen", {"offer_id": offer_id, "amount_minor": offer["amount_minor"], "reason": body.reason})
+    STORE.add_event(case_id, user.id, "offer_chosen", {"offer_id": offer_id, "amount_minor": offer["amount_minor"], "reason": body.reason.strip()})
     if waiting:  # the usual answer is not needed any more
-        await record_decision(waiting["id"], DecisionRequest(decision="reject", reason="We follow the offer instead.", changed_output=None), user)
+        await _store_decision(waiting, DecisionRequest(decision="reject", reason="We follow the offer instead.", changed_output=None), user)
     await _signal(case_id, "reply_received", {"document_id": offer["document_id"]})
+    return {"offer_id": offer_id}
+
+
+@app.post("/cases/{case_id}/offers/{offer_id}/refuse", status_code=202)
+async def refuse_offer(case_id: str, offer_id: str, body: Reason, user: User = Depends(signed_in)):
+    """Compliance keeps asking for all of it. The usual answer goes on as always, with the approval of the specialist."""
+    case_file, offer = _offer_to_decide(case_id, offer_id, user)
+    letter = next((p for p in reversed(case_file["proposals"]) if p["agent"] == "negotiation"), None)
+    offer["status"] = "refused"
+    STORE.add_event(case_id, user.id, "offer_refused", {"offer_id": offer_id, "amount_minor": offer["amount_minor"], "reason": body.reason.strip()})
+    if letter and letter["status"] == "rejected":  # there was a settlement letter before, so the usual answer must be written again
+        await _signal(case_id, "reply_received", {"document_id": offer["document_id"]})
     return {"offer_id": offer_id}
 
 
@@ -1890,7 +2065,8 @@ def _other_sides_view(case_id: str) -> dict[str, Any]:
     answering = just_wrote or case_id in X.running or case_id in X.again or any(p["status"] == "pending" and p["agent"] == "negotiation" for p in case_file["proposals"])
     state = "done" if case["stage"] in ("closed", "stopped") else "theirs" if talk[-1]["from"] == "us" else "yours"
     return {"case_id": case_id, "name": party.get("name") or "The other side", "insurer": party.get("insurer"), "state": state, "answering": answering, "court": in_court,
-            "open_minor": max(_still_open(case_file), 0), "paid_minor": case["recovered_minor"] or 0, "talk": talk}
+            "open_minor": max(_still_open(case_file), 0), "paid_minor": case["recovered_minor"] or 0, "talk": talk,
+            "agreement": (a := _their_agreement(case_id)) and {**{k: a[k] for k in ("id", "text", "amount_minor", "theirs")}, "ours": {k: v for k, v in a["ours"].items() if k != "user_id"}, "to_sign": a["state"] == "their_signature" and not in_court}}
 
 
 def _letter_decision(message: dict[str, Any]) -> str:
@@ -1957,10 +2133,36 @@ async def demo_offer(body: OfferIn):
     return await receive_offer(body)
 
 
+class TheirSignature(Signature):
+    case_id: str
+
+
+@app.post("/other-side/sign", status_code=201)
+async def demo_sign(body: TheirSignature):
+    _waiting_for_other_side(body.case_id)
+    a = _their_agreement(body.case_id)
+    if not a or a["state"] != "their_signature":
+        raise ApiError(409, "conflict", "There is no agreement here that waits for your signature.")
+    if X.courts.get(body.case_id, {}).get("state") in ("sending", "sent"):
+        raise ApiError(409, "conflict", "This matter is in court, so the agreement cannot be signed any more.")
+    a.update(theirs=_signed(body), state="complete")
+    STORE.add_event(body.case_id, "other_side", "agreement_signed", {"agreement_id": a["id"], "proposal_id": a["proposal_id"], "amount_minor": a["amount_minor"], "name": a["theirs"]["name"]})
+    return {"agreement_id": a["id"]}
+
+
+@app.get("/other-side/agreement/{case_id}.pdf")
+async def their_agreement_file(case_id: str):
+    if not (a := _their_agreement(case_id)):
+        raise ApiError(404, "not_found", "There is no agreement for you on this case.")
+    return _agreement_pdf(a, False)
+
+
 @app.post("/other-side/payment", status_code=202)
 async def demo_payment(body: PaymentIn):
     # The rules have no answer yet for a payment above the balance (role D), so the demo page refuses it.
     _waiting_for_other_side(body.case_id)
+    if (a := _their_agreement(body.case_id)) and a["state"] == "their_signature" and X.courts.get(body.case_id, {}).get("state") != "sent":
+        raise ApiError(409, "conflict", "Sign the settlement agreement first. Then you can pay.")
     room = _still_open(STORE.case_file(body.case_id))
     if body.amount_minor > room:
         raise ApiError(409, "conflict", f"This is too much. Only {letters.checks.format_inr(max(room, 0))} is still open on this case.")
@@ -1974,7 +2176,7 @@ async def my_day(user: User = Depends(signed_in)):
     """What needs this person now. Role D's rule says who may decide."""
     files = {c: _with_court(STORE.case_file(c)) for c in list(STORE._cases)}
     settled = {c for c, i in X.injuries.items() if i["decision"]}
-    rows = [{"file": f, "limit": rule_inputs.compute(f)["limitation_date"], "cautions": [x for x in _cautions(c) if not (x["key"] == "injury" and c in settled)]}
+    rows = [{"file": f, "offer": _open_offer(c), "limit": rule_inputs.compute(f)["limitation_date"], "cautions": [x for x in _cautions(c) if not (x["key"] == "injury" and c in settled)]}
             for c, f in files.items() if f["case"]["stage"] in OPEN_STAGES]
     day = desk.my_day(user, _people(), rows, STORE.events, date.today())
     mine = day.pop("mine") | {c for c, f in files.items() if f["case"].get("owner_id") == user.id}
@@ -2305,7 +2507,7 @@ async def _for_assistant(case_id: str, user: User) -> dict[str, Any]:
     return {"file": f, "name": next((p["name"] for p in f["parties"] if p["role"] == "third_party"), None), "step": _next_step(case_id, f, user), "fault_idea": fault,
             "limit": limit, "days_left": (date.fromisoformat(limit) - date.today()).days if limit else None, "papers": desk.papers(f, checked), "cautions": _cautions(case_id),
             "insights": await _insights(case_id, user), "warning": next((X.warnings[p] for p in reversed(proposals) if p in X.warnings), None),
-            "money": {x["key"]: x["amount_minor"] for x in (await valuation(case_id, user))["lines"]}, "offer": (await extras(case_id, user))["offer"], "talk": (await case_letters(case_id, user))["talk"],
+            "money": {x["key"]: x["amount_minor"] for x in (await valuation(case_id, user))["lines"]}, "offer": (await extras(case_id, user))["offer"], "agreement": _agreement(case_id), "talk": (await case_letters(case_id, user))["talk"],
             "decisions": [{"by": e["actor"], "at": e["created_at"], "decision": e["details"]["decision"], "reason": e["details"].get("reason") or "", "what": DECISION_TITLES.get(proposals[e["details"]["proposal_id"]]["decision_type"], "Decision")}
                           for e in reversed(STORE.events) if e["case_id"] == case_id and e["action"] == "decision_recorded" and e["details"]["proposal_id"] in proposals]}
 

@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { api } from '../api/client';
-import type { Decision, Evidence, FaultLimit, NegotiationProposal, Proposal, Talk } from '../api/types';
+import type { AgreementState, Decision, Evidence, FaultLimit, NegotiationProposal, Proposal, Talk } from '../api/types';
+import { SignDialog, type Typed } from './Agreement';
 import { BeforeSend } from './BeforeSend';
 import { LetterCheck, useLetterCheck } from './LetterCheck';
 import { TheirLetter } from './Letters';
@@ -11,7 +12,7 @@ import { useMay, whoDecides } from '../roles';
 
 /** What a person has typed but not sent. The case page keeps it while another suggestion is shown. */
 export interface Draft { fault?: number; letter?: string; reason?: string }
-interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean; limit?: FaultLimit | null; onAgain?: (message: string) => void; talk?: Talk | null; papers?: number }
+interface Props { proposal: Proposal; names: Record<string, string>; source: Evidence | null; onSource: (e: Evidence) => void; onDecided: (message: string) => void; draft: Draft; reasonNeeded?: boolean; limit?: FaultLimit | null; onAgain?: (message: string) => void; talk?: Talk | null; papers?: number; agreement?: AgreementState | null; /** Compliance decides about an offer first, so this letter waits. */ onHold?: boolean }
 
 const DONE: Record<Decision, string> = { approve: 'approved.', change: 'your changed version was approved.', reject: 'rejected.' };
 
@@ -35,13 +36,14 @@ export function BlockedCard({ proposal: p, onAgain }: { proposal: Proposal; onAg
 }
 
 /** Shows one agent suggestion with its sources, and records a person's decision. The API decides who is allowed. */
-export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded: serious, limit, onAgain, talk, papers = 0 }: Props) {
+export function ProposalCard({ proposal: p, names, source, onSource, onDecided, draft, reasonNeeded: serious, limit, onAgain, talk, papers = 0, agreement, onHold }: Props) {
   const out = p.output;
   const { me, mayDecide } = useMay();
   const waiting = p.status === 'pending';
   const mine = !p.decision_type || mayDecide(p.decision_type, out.agent === 'negotiation' ? out.proposal.amount_minor : 0);
   const after = afterwards(p);
-  const open = waiting && mine; // Another role reads it, without the buttons.
+  const signed = agreement?.agreement?.state === 'manager' && agreement.agreement.proposal_id === p.id ? agreement.agreement : null; // It waits for the manager now.
+  const open = waiting && mine && !onHold && !signed; // Another role reads it, without the buttons.
   const typed = open ? draft : {};
   const [fault, setFault] = useState(typed.fault ?? (out.agent === 'liability' ? out.proposal.third_party_fault_pct : 0));
   const [letter, setLetter] = useState(typed.letter ?? (out.agent === 'negotiation' ? out.proposal.letter_text : ''));
@@ -50,6 +52,8 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
   const [note, setNote] = useState(Boolean(typed.reason)); // The box for a reason is only there when it is needed or wanted.
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [signing, setSigning] = useState<string | null>(null); // the text of the agreement while the window is open
+  const toSign = p.decision_type === 'settlement'; // Always signed, never approved with a click.
   const check = useLetterCheck(p.id, letter, open && out.agent === 'negotiation');
 
   // The changed version keeps every other field of the proposal exactly as the agent sent it.
@@ -71,6 +75,11 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
     setBusy(true);
     setError(null);
     try {
+      if (toSign && decision !== 'reject') {
+        const text = agreement?.draft ?? (await api.agreement(p.case_id))?.draft;
+        if (text) setSigning(text); else setError('The settlement agreement could not be opened. Refresh the page and try again.');
+        return setBusy(false);
+      }
       await api.decide(p.id, { decision, reason: reason.trim(), changed_output: decision === 'change' ? changed : null });
       onDecided(`${p.decision_type ? DECISIONS[p.decision_type] : AGENTS[p.agent]}: ${DONE[decision]}`);
     } catch (e) {
@@ -79,7 +88,18 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
     }
   }
 
-  const approveText = changed ? (out.agent === 'liability' ? `Change to ${fault}%` : 'Approve edited letter')
+  async function sign(s: Typed) {
+    setBusy(true);
+    setError(null);
+    try {
+      await api.sign(p.id, { ...s, reason: reason.trim(), changed_output: changed });
+      onDecided('You signed the settlement agreement. It waits for the manager now, and nothing is sent before that.');
+      setSigning(null);
+    } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+
+  const approveText = toSign ? 'Sign the settlement' : changed ? (out.agent === 'liability' ? `Change to ${fault}%` : 'Approve edited letter')
     : out.agent === 'liability' ? `Approve ${fault}%` : out.agent === 'negotiation' ? 'Approve letter' : 'Approve';
 
   return <section className="panel" aria-label={p.decision_type ? DECISIONS[p.decision_type] : `${AGENTS[p.agent]} suggestion`}>
@@ -116,12 +136,13 @@ export function ProposalCard({ proposal: p, names, source, onSource, onDecided, 
       {askWhy ? <><label htmlFor="reason">Reason</label>
         <textarea id="reason" rows={2} value={reason} placeholder={reasonNeeded || newShare ? 'Needed here. Write what made you decide.' : 'Needed only if you reject'} onChange={(e) => setReason(e.target.value)} /></>
         : <p className="add-note"><button className="link" onClick={() => setNote(true)}>Add a note</button> <span className="muted small">You do not need one to approve.</span></p>}
-      {error && <div className="error" role="alert">{error}</div>}
+      {error && !signing && <div className="error" role="alert">{error}</div>}
+      {signing && <SignDialog text={signing} busy={busy} error={error} onSign={sign} onNo={() => { setSigning(null); setError(null); }} />}
       {after && <p className="muted small after"><b>If you approve:</b> {after[0]}<br /><b>If you reject:</b> {after[1]}</p>}
       <div className="btns" style={{ marginTop: 14 }}>
         <button className="btn main" disabled={busy || check.stop} title={check.stop ? 'Fix the letter first' : undefined} onClick={() => decide(changed ? 'change' : 'approve')}>{approveText}</button>
         <button className="btn no" disabled={busy} onClick={() => decide('reject')}>Reject</button>
-      </div></> : waiting ? <p className="notice">This waits for {whoDecides(p.decision_type!)}. You are signed in as {me!.role}, so you can read it but not decide it.</p> : p.status !== 'not_required' && <p><span className={`tag ${p.status === 'rejected' ? 'bad' : 'good'}`}>{words(p.status)}</span>{p.status === 'rejected' && ' The case now waits for something new, such as another document or a reply.'}</p>}
+      </div></> : signed ? <p className="notice">{signed.ours.name} signed it. It waits for the manager now, and nothing is sent before that.</p> : waiting && onHold ? <p className="notice">Compliance decides about their offer first. This letter is only needed if we keep asking for all of it.</p> : waiting ? <p className="notice">This waits for {whoDecides(p.decision_type!)}. You are signed in as {me!.role}, so you can read it but not decide it.</p> : p.status !== 'not_required' && <p><span className={`tag ${p.status === 'rejected' ? 'bad' : 'good'}`}>{words(p.status)}</span>{p.status === 'rejected' && ' The case now waits for something new, such as another document or a reply.'}</p>}
     {onAgain && canTryAgain(p) && <TryAgain proposal={p} onStarted={onAgain} />}
     <p className="muted id" style={{ margin: '16px 0 0', fontSize: 13 }}>{p.id}, prompt {p.versions.prompt}, model {p.versions.model}</p>
   </section>;

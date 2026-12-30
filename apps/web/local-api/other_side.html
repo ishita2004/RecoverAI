@@ -21,6 +21,9 @@
 .money{position:relative}.money span{position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--muted)}.money .field{padding-left:32px;font-size:20px;font-weight:600;font-variant-numeric:tabular-nums}
 .answer .btn.main{width:100%;justify-content:center;margin-top:16px}.answer form>p{margin:6px 0 0}
 #msg{margin:0 0 8px}#msg:empty{display:none}.empty{text-align:center;padding:48px 26px}.empty p{max-width:36em;margin:0 auto}
+#deal .page{max-height:260px;overflow:auto;white-space:pre-wrap;margin:10px 0 14px}#deal h2{margin:0 0 8px}#deal .by{margin:0 0 14px}#deal-pdf{margin:12px 0 0}
+#pad{display:block;width:100%;border-radius:16px;background:var(--bg);cursor:crosshair;touch-action:none}#pad path,.by path{fill:none;stroke:var(--ink);stroke-width:3.5;stroke-linecap:round;stroke-linejoin:round}#pad line{stroke:var(--muted);stroke-dasharray:4 5;opacity:.6}.by svg{display:block;width:180px}
+.pad-head{display:flex;justify-content:space-between;align-items:baseline;margin:14px 0 6px;font-weight:500}.agree{display:flex;gap:10px;align-items:flex-start;margin-top:14px;font-weight:400}.agree input{flex:none;width:18px;height:18px;margin:2px 0 0}
 .off{display:none}#wait{margin:12px 0 4px}[hidden]{display:none!important}
 @media(max-width:1100px){.desk{grid-template-columns:260px minmax(0,1fr)}.answer{grid-column:1/-1;position:static}}
 @media(max-width:820px){.desk{grid-template-columns:minmax(0,1fr)}.hero{padding:24px}.panel{padding:20px 18px}.owed{text-align:left}.cases{max-height:290px;overflow:auto}.top .who-name{display:block}.who .btn{display:none}}
@@ -38,6 +41,13 @@
     <section class="panel" aria-label="Letters"><div class="talk-top"><div><p class="id muted" id="case"></p><h2 id="name"></h2></div><p class="owed muted"><span id="owed-label"></span><b id="owed"></b></p></div><ol class="talk" id="talk"></ol></section>
     <section class="panel answer" aria-label="Your answer">
       <div id="over"><h2>This case is finished</h2><p class="muted" id="over-text"></p></div>
+      <div id="deal" hidden><h2 id="deal-title"></h2><p class="muted" id="deal-text"></p>
+        <details id="deal-more"><summary>The agreement</summary><div class="page" id="deal-page"></div></details><div class="by" id="deal-ours"></div>
+        <form id="deal-form"><label for="deal-name">Type your full name</label><input class="field" id="deal-name" autocomplete="off" maxlength="80" placeholder="For example Meera Joshi">
+          <div class="pad-head"><span>Draw your signature (not needed)</span><button type="button" class="link" id="pad-clear" hidden>Clear</button></div>
+          <svg id="pad" viewBox="0 0 600 160" role="img" aria-label="Box to draw your signature in"><line x1="30" x2="570" y1="126" y2="126"/><g id="pad-lines"></g></svg>
+          <label class="agree"><input type="checkbox" id="deal-agree"> I may sign for this company, and I sign the agreement electronically.</label><button class="btn main">Sign the agreement</button></form>
+        <p id="deal-pdf"><a class="btn" target="_blank" rel="noreferrer">Open as PDF</a></p></div>
       <div id="open">
         <div class="tabs" role="tablist"><button role="tab" data-tab="reply">Reply</button><button role="tab" data-tab="offer">Offer less</button><button role="tab" data-tab="pay">Pay</button></div>
         <p class="notice" id="court" hidden>This matter is in court. You can write to them, or pay the open amount.</p>
@@ -72,7 +82,36 @@ function drawTab() {
   document.querySelectorAll('[data-for]').forEach((f) => { f.hidden = f.dataset.for !== tab; });
   $('wait').classList.toggle('off', tab === 'pay');
 }
-function choose(id) { chosen = id; history.replaceState(null, '', '#' + id); $('offer').value = $('amount').value = ''; say(''); seen = null; draw(); }
+/** The drawn signature, as lines of x, y, x, y in a box of 600 by 160. */
+let strokes = [], line = null;
+const drawn = (list) => list.map((s) => { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', 'M' + s.map((n, i) => (i % 2 ? n + (i < s.length - 1 ? ' L' : '') : n + ' ')).join('')); return p; });
+const drawPad = () => { $('pad-lines').replaceChildren(...drawn(line ? [...strokes, line] : strokes)); $('pad-clear').hidden = !strokes.length; };
+const spot = (e) => { const b = $('pad').getBoundingClientRect(), fit = (n, size, most) => Math.min(most, Math.max(0, Math.round(n / size * most))); return [fit(e.clientX - b.left, b.width, 600), fit(e.clientY - b.top, b.height, 160)]; };
+$('pad').onpointerdown = (e) => { e.preventDefault(); $('pad').setPointerCapture(e.pointerId); line = spot(e); };
+$('pad').onpointermove = (e) => { if (!line || strokes.flat().length + line.length > 5998) return; const [x, y] = spot(e); if (Math.hypot(x - line.at(-2), y - line.at(-1)) >= 3) { line.push(x, y); drawPad(); } };
+$('pad').onpointerup = $('pad').onpointercancel = () => { if (line && strokes.length < 60) strokes.push(line.length > 2 ? line : [...line, Math.min(600, line[0] + 1), line[1]]); line = null; drawPad(); };
+$('pad-clear').onclick = () => { strokes = []; drawPad(); };
+const noSignature = () => { strokes = []; line = null; drawPad(); $('deal-name').value = ''; $('deal-agree').checked = false; };
+function drawDeal(c) {
+  const a = c.agreement;
+  $('deal').hidden = !a; $('open').classList.toggle('off', !!a?.to_sign);
+  if (!a) return;
+  $('deal-title').textContent = a.to_sign ? 'Sign the settlement agreement' : a.theirs ? 'The agreement is signed' : 'Settlement agreement';
+  $('deal-text').textContent = a.to_sign ? 'You both agreed on ' + inr(a.amount_minor) + '. Read it and sign it. Then you can pay.' : a.theirs ? a.theirs.name + ' signed it on ' + when(a.theirs.at) + '.' : 'It cannot be signed any more.';
+  $('deal-page').textContent = a.text; $('deal-more').open = a.to_sign; $('deal-form').hidden = !a.to_sign;
+  const box = $('deal-ours'); box.replaceChildren();
+  if (a.ours.strokes.length) { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 600 160'); s.setAttribute('aria-hidden', 'true'); s.append(...drawn(a.ours.strokes)); box.append(s); }
+  box.append(make('b', '', a.ours.name), make('span', 'muted small', ' signed for them on ' + when(a.ours.at)));
+  $('deal-pdf').firstElementChild.href = '/other-side/agreement/' + encodeURIComponent(c.case_id) + '.pdf';
+}
+$('deal-form').onsubmit = (e) => {
+  e.preventDefault();
+  const name = $('deal-name').value.trim();
+  if (name.length < 3) { say('Type your full name.', 'error'); return $('deal-name').focus(); }
+  if (!$('deal-agree').checked) { say('Tick the box to say that you sign it.', 'error'); return $('deal-agree').focus(); }
+  tab = 'pay'; send('sign', { name, strokes, agree: true }, 'Signed. Both sides have signed the agreement. You can pay now.');
+};
+function choose(id) { chosen = id; noSignature(); history.replaceState(null, '', '#' + id); $('offer').value = $('amount').value = ''; say(''); seen = null; draw(); }
 
 function draw() {
   $('empty').hidden = cases.length > 0; $('desk').hidden = !cases.length;
@@ -100,7 +139,7 @@ function draw() {
   // One letter at a time: they answer first. A payment is always possible.
   $('court').hidden = !c.court; document.querySelector('[data-tab=offer]').hidden = c.court; if (c.court && tab === 'offer') tab = 'reply';
   $('wait').hidden = !c.answering; document.querySelectorAll('[data-for=reply] .btn, [data-for=offer] .btn').forEach((b) => { b.disabled = c.answering; });
-  drawTab();
+  drawDeal(c); drawTab();
 }
 
 async function load() {

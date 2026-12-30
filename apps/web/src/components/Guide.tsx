@@ -13,7 +13,7 @@ export const STOPS: Stop[] = [
   { title: 'A person decides', path: 'cases/C-1038/decision', look: '.two', say: 'The agent wrote this letter, but it cannot send it. Every fact has its source beside it, and a person approves.' },
   { title: 'Before you send', path: 'cases/C-1038/decision', look: '.before-send', say: 'Before a person approves the first letter, the app shows what the other side may say against us, and what would help.', act: 'Click the link to see the sentence in the document.' },
   { title: 'Two witnesses', path: 'cases/C-1055/accident', look: '.replay', say: 'Here two witnesses tell two different stories. The app does not pick one. It shows both, and a person decides.', act: 'Switch between the two witnesses.' },
-  { title: 'An offer', path: 'cases/C-1031', look: '.deal', say: 'The other side offers less money. The app compares taking it with asking for all of it.' },
+  { title: 'An offer', path: 'cases/C-1031', look: '.deal', say: 'The other side offers less money. Compliance decides about it and signs, and a manager must approve the settlement.' },
   { title: 'Try to cheat it', path: 'cheat', say: 'Now it is your turn. Give the AI an order, change an amount, or rewrite the past.', act: 'Let the audience type something.' },
   { title: 'The result', path: 'results', say: 'This is what it brings: the money that came back, and the money that is still open. The agents prepare, the rules calculate, and people decide.' },
 ];

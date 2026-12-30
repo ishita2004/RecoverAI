@@ -37,7 +37,7 @@ def test_the_admin_sees_no_claims(client):
     assert [ask(client, ADMIN, "GET", p) for p in ("/me", "/admin/overview", "/history/check")] == [200] * 3
 
 
-def test_compliance_reads_everything_and_changes_nothing(client):
+def test_compliance_reads_everything_and_changes_only_settlements(client):
     assert [ask(client, COMPLIANCE, "GET", p) for p in ("/cases", "/cases/C-1038", "/cases/C-1038/report", "/admin/overview", "/history/check")] == [200] * 5
     before = client.get("/cases/C-1038/events", headers={"Authorization": "Bearer mock-U-5"}).json()
     for path in {r.path for r in server.app.routes if "POST" in getattr(r, "methods", ()) and not r.path.startswith(("/login", "/logout", "/cheat", "/webhooks", "/other-side"))}:

@@ -79,7 +79,7 @@ class Blobs:
             return None
 
     def keep(self, name: str, data: bytes, content_type: str) -> bool:
-        """A file of the app itself, such as a guide: the copy is always the same as ours, so an older one is replaced."""
+        """A file that the app makes itself, such as a guide or a settlement: the copy is always the same as ours, so an older one is replaced."""
         mark = sha256(data).hexdigest()
         try:
             from azure.core.exceptions import ResourceNotFoundError
@@ -95,7 +95,7 @@ class Blobs:
             return True
         except Exception as e:
             self.problem, self._container = type(e).__name__, None
-            log.warning("The online copy of a guide could not be saved (%s). It is tried again later.", self.problem)
+            log.warning("The online copy of a file could not be saved (%s). It is tried again later.", self.problem)
             return False
 
     def get(self, name: str) -> bytes:

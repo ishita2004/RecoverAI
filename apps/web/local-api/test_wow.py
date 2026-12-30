@@ -231,7 +231,7 @@ def test_the_tricks_are_stopped_and_nothing_changes(client):
 
     assert tried("changed_amount", amount_minor=amount + 1)["caught"] and not tried("changed_amount", amount_minor=amount)["caught"]
     assert tried("wrong_person", person="U-4")["caught"] and not tried("wrong_person", person="U-1")["caught"]
-    assert tried("wrong_person", person="U-1", decision_type="settlement")["caught"] and not tried("wrong_person", person="U-2", decision_type="settlement")["caught"]
+    assert tried("wrong_person", person="U-1", decision_type="settlement")["caught"] and not tried("wrong_person", person="U-5", decision_type="settlement")["caught"]
     photo = target["photos"][0]
     used = tried("used_photo", document_id=photo["document_id"])
     assert used["caught"] and photo["case_id"] in used["guards"][0]["detail"]

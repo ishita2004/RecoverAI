@@ -8,7 +8,7 @@ import { DECISIONS, day, daysLeft, inr, stepName } from '../format';
 import { go, useLoad } from '../hooks';
 import { useMay } from '../roles';
 
-interface Row { court?: CourtState['court']; c: Case; name: string | null; waiting?: Proposal; score?: CaseScore; days: number | null }
+interface Row { /** An offer waits for compliance. */ offer?: boolean; /** A signed settlement waits for the manager. */ signed?: boolean; court?: CourtState['court']; c: Case; name: string | null; waiting?: Proposal; score?: CaseScore; days: number | null }
 const isOver = (c: Case) => c.stage === 'closed' || c.stage === 'stopped';
 
 // GET /cases does not say which cases wait for a decision, or the other side's name, so we also ask for each case's proposals.
@@ -20,8 +20,9 @@ async function load(): Promise<{ rows: Row[]; metrics: Partial<PortfolioMetrics>
   const rows = await Promise.all(cases.map(async (c): Promise<Row> => {
     const proposals = await api.proposals(c.id);
     const found = proposals.findLast((p) => p.agent === 'detection')?.output;
+    const settles = proposals.some((p) => p.status === 'pending' && p.decision_type === 'settlement');
     return {
-      c, court: c.stage === 'negotiate' ? (await api.court(c.id).catch(() => null))?.court : null, score: scores?.find((s) => s.case_id === c.id), waiting: isOver(c) ? undefined : proposals.find((p) => p.status === 'pending'),
+      c, signed: settles && (await api.agreement(c.id).catch(() => null))?.agreement?.state === 'manager', offer: c.stage === 'negotiate' && !!(await api.extras(c.id).catch(() => null))?.offer?.waiting, court: c.stage === 'negotiate' ? (await api.court(c.id).catch(() => null))?.court : null, score: scores?.find((s) => s.case_id === c.id), waiting: isOver(c) ? undefined : proposals.find((p) => p.status === 'pending'),
       name: (found?.agent === 'detection' && found.proposal.third_party_name) || null, days: deadlines.find((d) => d.case_id === c.id)?.days_left ?? null,
     };
   }));
@@ -29,7 +30,7 @@ async function load(): Promise<{ rows: Row[]; metrics: Partial<PortfolioMetrics>
 }
 
 /** What waits on this case. The court needs two people, so it is shown first to a person who still has to decide it. */
-const decisionOf = ({ court, waiting }: Row, role?: Role): DecisionType | null => (court?.state === 'asked' && (!waiting || (!!role && court.waits_for.includes(role))) ? 'legal_action' : waiting?.decision_type ?? null);
+const decisionOf = ({ court, waiting, offer }: Row, role?: Role): DecisionType | null => (court?.state === 'asked' && (!waiting || (!!role && court.waits_for.includes(role))) ? 'legal_action' : offer ? 'settlement' : waiting?.decision_type ?? null);
 
 function Next({ row, role }: { row: Row; role?: Role }) {
   const { c, name, score, days } = row;
@@ -56,7 +57,7 @@ export function Queue() {
   const [search, setSearch] = useState('');
   if (!data) return <Status error={error} retry={reload} />;
   const { rows, metrics } = data;
-  const forMe = (r: Row) => (decisionOf(r, me?.role) === 'legal_action' ? !!me && !!r.court?.waits_for.includes(me.role) : !!r.waiting?.decision_type && mayDecide(r.waiting.decision_type, r.waiting.output.agent === 'negotiation' ? r.waiting.output.proposal.amount_minor : 0));
+  const forMe = (r: Row) => (decisionOf(r, me?.role) === 'legal_action' ? !!me && !!r.court?.waits_for.includes(me.role) : r.signed ? me?.role === 'manager' : r.offer ? me?.role === 'compliance' : !!r.waiting?.decision_type && mayDecide(r.waiting.decision_type, r.waiting.output.agent === 'negotiation' ? r.waiting.output.proposal.amount_minor : 0));
   const mine = me ? rows.filter(forMe) : [], waitingRows = rows.filter((r) => decisionOf(r));
   const first = me ? mine[0] : waitingRows[0];
   const scored = rows.some((x) => x.score);
@@ -71,7 +72,7 @@ export function Queue() {
   const nearest = metrics?.deadlines?.find((d) => typeof d.days_left === 'number')?.days_left;
 
   return <>
-    {first ? <Next row={first} role={me?.role} /> : <section className="hero"><p className="big">{me?.role === 'compliance' ? 'You can read every case.' : waitingRows.length ? 'Nothing waits for you.' : 'Nothing is waiting for a decision.'}<span>{waitingRows.length ? `${waitingRows.length} ${waitingRows.length === 1 ? 'decision waits' : 'decisions wait'} for ${me?.role === 'compliance' ? 'the people who approve' : 'other people'}.` : 'New decisions will appear here.'}</span></p></section>}
+    {first ? <Next row={first} role={me?.role} /> : <section className="hero"><p className="big">{waitingRows.length ? 'Nothing waits for you.' : 'Nothing is waiting for a decision.'}<span>{waitingRows.length ? `${waitingRows.length} ${waitingRows.length === 1 ? 'decision waits' : 'decisions wait'} for other people.` : 'New decisions will appear here.'}</span></p></section>}
     <ul className="stats">
       <Stat icon="hand" value={String(groups.waiting[1].length)} label="Waiting for a person" tone={groups.waiting[1].length ? 'hot' : ''} />
       {typeof nearest === 'number' && <Stat icon="clock" value={nearest < 0 ? 'Overdue' : nearest === 1 ? '1 day' : `${nearest} days`} label="To the nearest time limit" tone={nearest < 30 ? 'hot' : ''} />}

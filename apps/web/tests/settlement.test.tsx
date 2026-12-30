@@ -1,35 +1,45 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { api } from '../src/api/client';
+import { users } from '../src/api/mockData';
 import type { Extras } from '../src/api/types';
 import { InjuryPanel, SettlementPanel } from '../src/components/Settlement';
+import { Me } from '../src/roles';
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const offer: NonNullable<Extras['offer']> = {
   id: 'O-1', amount_minor: 18000000, status: 'open', document_id: 'D-9', created_at: '2026-12-23T06:00:00Z', gives_up_minor: 6000000,
-  keep_asking: { recoverable_minor: 24000000, probability_pct: 65, remaining_cost_minor: 1200000, expected_net_minor: 14400000 }, better_by_minor: 3600000, approvers: ['Asha Menon, specialist'],
+  keep_asking: { recoverable_minor: 24000000, probability_pct: 65, remaining_cost_minor: 1200000, expected_net_minor: 14400000 }, better_by_minor: 3600000, approvers: ['Priya Das, compliance'], waiting: true,
 };
+const as = (n: number) => users.find((u) => u.id === `U-${n}`)!;
 const nothing: Extras = { case_id: 'C-1', offer: null, injury: null };
 
-test('an offer: both ways are shown, and a reason is needed', async () => {
-  const choose = vi.spyOn(api, 'chooseOffer').mockResolvedValue({}), changed = vi.fn();
-  render(<SettlementPanel caseId="C-1" offer={offer} over={false} onChanged={changed} />);
+test('an offer: compliance sees both ways and picks one', async () => {
+  const choose = vi.spyOn(api, 'chooseOffer').mockResolvedValue({}), refuse = vi.spyOn(api, 'refuseOffer').mockResolvedValue({}), changed = vi.fn();
+  render(<Me.Provider value={as(5)}><SettlementPanel caseId="C-1" offer={offer} over={false} onChanged={changed} /></Me.Provider>);
   const panel = screen.getByLabelText('Offer').textContent;
-  for (const text of ['offers ₹1,80,000', 'We give up ₹60,000', '₹1,44,000', '65% chance', '₹36,000 more', 'Asha Menon, specialist']) expect(panel).toContain(text);
-  const button = screen.getByRole('button', { name: 'Prepare a settlement letter' });
-  fireEvent.click(button);
-  expect(screen.getByRole('alert').textContent).toContain('Write why');
-  expect(choose).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByLabelText('Why take this offer?'), { target: { value: ' Good enough ' } });
-  fireEvent.click(button);
-  await vi.waitFor(() => expect(changed).toHaveBeenCalled());
-  expect(choose).toHaveBeenCalledWith('C-1', 'O-1', 'Good enough');
+  for (const text of ['offers ₹1,80,000', 'We give up ₹60,000', '₹1,44,000', '65% chance', '₹36,000 more']) expect(panel).toContain(text);
+  fireEvent.click(screen.getByRole('button', { name: 'Take the offer' })); // No reason is needed.
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+  expect(choose).toHaveBeenCalledWith('C-1', 'O-1', '');
+  fireEvent.change(screen.getByLabelText('Note (not needed)'), { target: { value: ' Too low ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Keep asking for all of it' }));
+  await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(2));
+  expect(refuse).toHaveBeenCalledWith('C-1', 'O-1', 'Too low');
+});
+
+test.each([1, 2, 3, 4])('person %i only reads that compliance decides', (n) => {
+  render(<Me.Provider value={as(n)}><SettlementPanel caseId="C-1" offer={offer} over={false} onChanged={vi.fn()} /></Me.Provider>);
+  expect(screen.getByText(/Compliance decides about this offer/)).toBeTruthy();
+  expect(screen.queryByRole('button')).toBeNull();
+  expect(screen.queryByText('Keep asking for all of it')).toBeNull();
 });
 
 test('an offer that is worse, already chosen or on a closed case', () => {
   const { rerender } = render(<SettlementPanel caseId="C-1" offer={{ ...offer, better_by_minor: -500000, approvers: [] }} over={false} onChanged={vi.fn()} />);
-  expect(screen.getByLabelText('Offer').textContent).toMatch(/₹5,000 less.*a higher limit than anyone has now/);
+  expect(screen.getByLabelText('Offer').textContent).toMatch(/₹5,000 less.*above the limit of compliance/);
+  expect((screen.getByRole('button', { name: 'Take the offer' }) as HTMLButtonElement).disabled).toBe(true);
   rerender(<SettlementPanel caseId="C-1" offer={{ ...offer, status: 'chosen' }} over={false} onChanged={vi.fn()} />);
   expect(screen.queryByRole('button')).toBeNull();
   rerender(<SettlementPanel caseId="C-1" offer={{ ...offer, status: 'accepted' }} over onChanged={vi.fn()} />);

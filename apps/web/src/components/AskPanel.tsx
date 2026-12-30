@@ -8,7 +8,7 @@ import { DocumentViewer } from './DocumentViewer';
 import { Icon } from './icons';
 
 interface Turn { id: number; question: string; about?: string; answer?: AssistantAnswer; error?: string }
-const FROM: Record<AssistantAnswer['kind'], string> = { ai: 'Written by AI from these sources', records: 'From the records', not_found: 'Not in the papers or guides', refused: 'Not possible here' };
+const FROM: Record<AssistantAnswer['kind'], string> = { ai: 'Written by AI from these sources', records: 'From the records', not_found: 'Not in the papers or guides', refused: 'Not possible here', talk: '' };
 /** The API adds "Case C-1031, " for places where the case is not clear. Here the case stands above the answer. */
 const short = (label: string, about?: string | null) => { const t = about ? label.replace(`Case ${about}, `, '') : label; return t.charAt(0).toUpperCase() + t.slice(1); };
 
@@ -26,7 +26,7 @@ function Answer({ turn, onPaper, onLeave }: { turn: Turn; onPaper: (s: Evidence)
     {open && <div className="ask-proof"><b>{open.label}</b><blockquote>{open.source?.fact ?? open.text}</blockquote>
       {open.source ? <button className="link" onClick={() => onPaper(open.source!)}>See it in the paper</button> : open.path && <button className="link" onClick={() => visit(open)}>{open.path.startsWith('guides/') ? 'Read it in the guide' : 'Open this page'}</button>}</div>}
     {a.note && <p className="ask-note">{a.note}</p>}
-    <p className="ask-from"><span className={`tag ${a.kind === 'ai' ? 'wait' : a.kind === 'records' ? 'good' : ''}`}>{FROM[a.kind]}</span>{[...new Set(a.sources.map((s) => short(s.label, a.case_id)))].slice(0, 3).map((l) => <span key={l}>{l}</span>)}</p>
+    {a.kind !== 'talk' && <p className="ask-from"><span className={`tag ${a.kind === 'ai' ? 'wait' : a.kind === 'records' ? 'good' : ''}`}>{FROM[a.kind]}</span>{[...new Set(a.sources.map((s) => short(s.label, a.case_id)))].slice(0, 3).map((l) => <span key={l}>{l}</span>)}</p>}
     {!!a.steps?.length && <details className="ask-steps"><summary>How I found this</summary><ol>{a.steps.map((x) => <li key={x}>{x}</li>)}</ol></details>}
   </div>;
 }

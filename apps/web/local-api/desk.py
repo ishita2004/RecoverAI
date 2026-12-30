@@ -80,8 +80,11 @@ def my_day(user: Any, users: list[Any], cases: list[dict[str, Any]], events: lis
         row = {"case_id": case["id"], "name": next((p["name"] for p in c["file"]["parties"] if p["role"] == "third_party"), None),
                "days_left": left, "recoverable_minor": case["recoverable_minor"]}
         decides = False
-        for p in (p for p in c["file"]["proposals"] if p["status"] == "pending"):
-            can = lambda u, p=p: u.role in p.get("roles", (u.role,)) and may_approve(u.role, u.authority_limit_minor, p["decision_type"], p["output"].get("amount_minor", 0))  # noqa: E731
+        waits = [p for p in c["file"]["proposals"] if p["status"] == "pending"]
+        if offer := c.get("offer"):  # compliance decides about it first, and our usual answer waits
+            waits = [p for p in waits if p["decision_type"] != "reply_issue"] + [{"decision_type": "settlement", "roles": ["compliance"], "role_is_enough": True, "created_at": offer["created_at"], "output": {}}]
+        for p in waits:
+            can = lambda u, p=p: u.role in p.get("roles", (u.role,)) and (p.get("role_is_enough") or may_approve(u.role, u.authority_limit_minor, p["decision_type"], p["output"].get("amount_minor", 0)))  # noqa: E731
             if can(user):
                 decides = True
                 decide.append({**row, "decision_type": p["decision_type"], "waiting_days": max((now - datetime.fromisoformat(p["created_at"])).days, 0),

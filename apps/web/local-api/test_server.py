@@ -42,6 +42,12 @@ def get(client, path):
     return r.json()
 
 
+def keep_asking(client, case):
+    """Compliance does not take their offer, so the usual answer goes on."""
+    offer = get(client, f"/cases/{case}/extras")["offer"]["id"]
+    assert client.post(f"/cases/{case}/offers/{offer}/refuse", headers=as_user(5), json={"reason": ""}).status_code == 202
+
+
 def pending(client, decision_type, case="C-1042"):
     for _ in range(200):
         for p in get(client, f"/cases/{case}/proposals")["items"]:

@@ -37,12 +37,12 @@ graph TD;
 
 | Step | What it does |
 |---|---|
-| `check_role` | Says no if the question is not for this role, or if it asks to do something |
+| `check_role` | Answers hello, thanks, bye and "what can you do" with fixed words, without AI. Says no if the question is not for this role, or if it asks to do something |
 | `understand` | Finds the case the question is about, also from the memory of the talk. Answers the questions on the buttons and an overview of a case from the records |
 | `find` | Looks up the notes that fit best (BM25), only in what this role may see |
 | `write` | The AI model writes an answer from these notes |
-| `check` | Takes out every sentence that its notes do not prove. If nothing is left, or the notes did not answer it, the graph goes back to `find` once |
-| `show` | Puts the answer and its sources together. Without the AI model it shows the records |
+| `check` | Takes out every sentence that its notes do not prove. If nothing is left, or the notes did not answer it, the graph goes back to `find` once. It does not go back when the AI says that the question has nothing to do with our work |
+| `show` | Puts the answer and its sources together. Without the AI model it shows the records. For a question about something else, such as the weather, it says what it can help with |
 | `remember` | Keeps the question and its case for the next question, never the claims |
 
 ## Where the knowledge comes from

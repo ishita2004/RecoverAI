@@ -2,6 +2,7 @@
 
 import csv
 import io
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -26,24 +27,29 @@ def test_the_offer_is_compared_with_going_on(client):
     offer = get(client, "/cases/C-1031/extras")["offer"]
     assert offer["status"] == "open" and offer["amount_minor"] == 18000000 and offer["gives_up_minor"] == 6000000
     assert offer["keep_asking"] == {"recoverable_minor": 24000000, "probability_pct": 65, "remaining_cost_minor": 1200000, "expected_net_minor": 14400000}
-    assert offer["better_by_minor"] == 3600000 and offer["approvers"] == ["Asha Menon, specialist", "Imran Shaikh, manager"]
+    assert offer["better_by_minor"] == 3600000 and offer["approvers"] == ["Priya Das, compliance"]
     assert get(client, "/cases/C-1038/extras") == {"case_id": "C-1038", "offer": None, "injury": None}
 
 
 def test_an_offer_becomes_a_settlement_and_closes_the_case(client):
     offer = get(client, "/cases/C-1031/extras")["offer"]["id"]
     choose = f"/cases/C-1031/offers/{offer}/choose"
-    assert post(client, choose, {"reason": "ok"}, 4).status_code == 403
-    assert post(client, choose, {"reason": " "}).status_code == 400
-    assert post(client, choose, {"reason": "More than we expect to keep."}).status_code == 202
-    assert post(client, choose, {"reason": "again"}).status_code == 409
+    assert [post(client, choose, {"reason": "ok"}, u).status_code for u in (1, 2, 3, 4)] == [403] * 4  # only compliance settles
+    assert post(client, choose, {"reason": ""}, 5).status_code == 202
+    assert post(client, choose, {"reason": "again"}, 5).status_code == 409
     letter = pending(client, "settlement", "C-1031")
     assert letter["output"]["proposal"]["amount_minor"] == 18000000 and "₹1,80,000" in letter["output"]["proposal"]["letter_text"]
-    assert decide(client, letter, 4).status_code == 403  # finance has no limit
+    assert decide(client, letter, 4).status_code == 403
     assert get(client, "/cases/C-1031")["recoverable_minor"] == 24000000  # nothing is agreed yet
-    assert decide(client, letter, 2).status_code == 201
+    assert post(client, f"/proposals/{letter['id']}/sign", {"name": "Priya Das", "agree": True}, 5).status_code == 201
+    assert get(client, "/cases/C-1031")["recoverable_minor"] == 24000000  # the manager has not agreed yet
+    assert post(client, "/cases/C-1031/agreement/decision", {"decision": "approve"}, 2).status_code == 201
     wait_stage(client, "negotiate", "C-1031")
     assert get(client, "/cases/C-1031")["recoverable_minor"] == 18000000
+    for _ in range(200):  # the letter arrives a moment later
+        if client.post("/other-side/sign", json={"case_id": "C-1031", "name": "Meera Joshi", "agree": True}).status_code == 201:
+            break
+        time.sleep(0.05)
     lines = {x["key"]: x["amount_minor"] for x in get(client, "/cases/C-1031/valuation")["lines"]}
     assert lines["given_up"] == -6000000 and lines["recoverable"] == 18000000
     assert get(client, "/cases/C-1031/extras")["offer"]["gives_up_minor"] == 6000000
@@ -66,11 +72,11 @@ def test_a_rejected_settlement_leaves_the_full_claim(client):
     assert client.post("/other-side/offer", json=offer).status_code == 202
     pending(client, "reply_issue", "C-1050")
     found = get(client, "/cases/C-1050/extras")["offer"]
-    assert found["approvers"] == ["Imran Shaikh, manager"]
-    assert post(client, f"/cases/C-1050/offers/{found['id']}/choose", {"reason": "Quick money."}).status_code == 202
+    assert found["approvers"] == ["Priya Das, compliance"]
+    assert post(client, f"/cases/C-1050/offers/{found['id']}/choose", {"reason": "Quick money."}, 5).status_code == 202
     letter = pending(client, "settlement", "C-1050")
-    assert decide(client, letter, 1).status_code == 403  # above the specialist's limit
-    assert decide(client, letter, 2, "reject", reason="Too low.").status_code == 201
+    assert decide(client, letter, 1).status_code == 403 and decide(client, letter, 2).status_code == 403
+    assert decide(client, letter, 5, "reject", reason="Too low.").status_code == 201
     assert get(client, "/cases/C-1050/extras")["offer"]["status"] == "open" and get(client, "/cases/C-1050")["recoverable_minor"] == 24500000
 
 

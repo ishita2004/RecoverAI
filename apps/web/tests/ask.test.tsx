@@ -88,3 +88,13 @@ test('an answer from a guide opens the right part, and says how it was found', a
   fireEvent.click(screen.getByRole('button', { name: 'Read it in the guide' }));
   expect(window.location.hash).toBe('#/guides/G-2/waiver');
 });
+
+test('hello gets a friendly answer without a source line, and questions to choose', async () => {
+  asked.mockResolvedValue(answer({ kind: 'talk', answer: [{ text: 'Hello Imran. I help you judge offers.', sources: [] }], sources: [], steps: [], follow: ['Is their offer good?'], case_id: null }));
+  const view = await open();
+  type('hi');
+  expect(await screen.findByText(/Hello Imran/)).toBeTruthy();
+  expect(view.container.querySelector('.ask-from')).toBeNull();
+  expect(screen.queryByText('How I found this')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Is their offer good?' })).toBeTruthy();
+});

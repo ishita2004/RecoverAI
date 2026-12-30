@@ -154,7 +154,7 @@ def build(case: dict[str, Any], insights: dict[str, Any], proposals: list[dict[s
     pdf.say("Fixed rules calculate these amounts, not the AI." + (f" Chance of success used: {valuation['probability_pct']}%." if valuation["probability_pct"] is not None else ""), 9, color=MUTED)
 
     if offer := extras["offer"]:
-        state = {"open": "Waiting for our answer", "chosen": "A settlement letter waits for approval", "accepted": "Agreed"}[offer["status"]]
+        state = {"open": "Waiting for our answer", "chosen": "A settlement waits for compliance or the manager", "accepted": "Agreed"}[offer["status"]]
         pdf.heading("Offer of the other side")
         pdf.rows(["Line", "Value"], [["Offer", format_inr(offer["amount_minor"])], ["State", state], ["We give up", format_inr(offer["gives_up_minor"])],
                  ["We expect to keep if we go on", format_inr(offer["keep_asking"]["expected_net_minor"])]], (70, 30), right=1)

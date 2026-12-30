@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import type { Activity, Agent, AgentRun, CaseDetail, CourtState, Proposal, ReadDocument } from '../api/types';
+import type { Activity, Agent, AgreementState, AgentRun, CaseDetail, CourtState, Proposal, ReadDocument } from '../api/types';
 import { AGENTS, DECISIONS, inr, stepIndex, stepName, words } from '../format';
 import '../case.css';
 
@@ -84,7 +84,7 @@ function Clock({ since, speed = 1, max = Infinity }: { since: number; speed?: nu
 
 const ICONS: Record<State, string> = { waiting: '', working: '', done: 'M8 14.5l4 4 8-9', needs: 'M14 7v9M14 20v.5', blocked: 'M9 9l10 10M19 9L9 19', skipped: 'M9 14h10' };
 
-interface Props { court?: CourtState['court']; c: CaseDetail; proposals: Proposal[]; activity: Activity | null; shown?: Proposal; onShow: (proposalId: string) => void }
+interface Props { /** An offer that compliance must decide about now. */ offered?: number | null; agreement?: AgreementState['agreement']; court?: CourtState['court']; c: CaseDetail; proposals: Proposal[]; activity: Activity | null; shown?: Proposal; onShow: (proposalId: string) => void }
 
 /** What the Ask box says about the court. Null when nobody asked for it, or the answer was no. */
 function courtStatus(court: CourtState['court'] | undefined) {
@@ -95,8 +95,15 @@ function courtStatus(court: CourtState['court'] | undefined) {
   return { sent: false, label: 'Waiting for court approval', line: 'Waiting for approval to go to court', text };
 }
 
-/** The six agents as one connected line. `activity` is null when the API does not have it: then only stage and suggestions are used. */
-export function AgentView({ c, court, proposals, activity, shown, onShow }: Props) {
+/** What the Ask box says while compliance decides about an offer, and while a signed settlement is not finished. */
+function dealStatus(a: AgreementState['agreement'] | undefined, offered: number | null) {
+  if (offered !== null) return { label: 'Waiting for compliance', line: 'Their offer waits for compliance', text: `The other side offers ${inr(offered)}. Compliance decides about it` };
+  if (a?.state === 'manager') return { label: 'Waiting for the manager', line: 'The settlement waits for the manager', text: `${a.ours.name} signed the settlement of ${inr(a.amount_minor)}. A manager must approve it before it is sent` };
+  if (a?.state === 'their_signature') return { label: 'Waiting for their signature', line: 'Waiting for the signature of the other side', text: `We signed the settlement of ${inr(a.amount_minor)}. The other side must sign it` };
+  return a?.state === 'complete' ? { label: 'Signed by both sides', line: 'Both sides have signed the settlement', text: `Both sides signed the settlement of ${inr(a.amount_minor)}. Now the other side pays` } : null;
+}
+
+export function AgentView({ c, offered = null, agreement, court, proposals, activity, shown, onShow }: Props) {
   // Replay changes only what is drawn here. step is the recorded run being played; step === runs.length means it has ended.
   // It belongs to the state it was started in, so it ends when a suggestion arrives or a person decides.
   const key = proposals.map((p) => p.id + p.status).join();
@@ -119,7 +126,7 @@ export function AgentView({ c, court, proposals, activity, shown, onShow }: Prop
 
   const at = stepIndex(c.stage);
   const sent = c.demands.some((d) => d.sent_at);
-  const atCourt = courtStatus(court);
+  const atCourt = courtStatus(court), deal = c.stage === 'negotiate' ? dealStatus(agreement, offered) : null;
   const cells: { agent: Agent; state: State; run?: AgentRun; p?: Proposal; text: string; label?: string }[] = ORDER.map((agent, i) => {
     if (playing) {
       const run = runs.slice(0, replay!.step).findLast((r) => r.agent === agent);
@@ -131,6 +138,7 @@ export function AgentView({ c, court, proposals, activity, shown, onShow }: Prop
     const run = runs.findLast((r) => r.agent === agent);
     if (live?.agent === agent) return { agent, state: 'working' as State, run, p, text: JOBS[agent] };
     if (agent === 'negotiation' && atCourt && (atCourt.sent || p?.status !== 'pending')) return { agent, state: atCourt.sent ? 'done' : 'waiting', run, p, text: atCourt.text, label: atCourt.label };
+    if (agent === 'negotiation' && deal && (offered !== null || agreement?.state === 'manager' || p?.status !== 'pending')) return { agent, state: 'waiting' as State, run, p, text: deal.text, label: deal.label };
     const answer = agent === 'negotiation' && c.stage === 'negotiate' && p?.status !== 'pending' && sent; // Waiting for the other side.
     const state: State = p?.output.status === 'blocked' && at <= i ? 'blocked' : p?.status === 'pending' ? 'needs'
       : answer || (p?.status === 'rejected' && at === i) ? 'waiting' : p || i < at ? 'done' : at === -1 ? 'skipped' : 'waiting';
@@ -149,6 +157,7 @@ export function AgentView({ c, court, proposals, activity, shown, onShow }: Prop
       : live ? [`${AGENTS[live.agent]} is working now`, 'You can stay on this page. It updates by itself.']
         : needs ? [`${AGENTS[needs.agent]} is done. Now a person decides.`, needs.p?.decision_type ? `Next: ${DECISIONS[needs.p.decision_type].replace(/^./, (x) => x.toLowerCase())}` : '']
           : c.stage === 'negotiate' && atCourt ? [atCourt.line, atCourt.sent ? 'The agents write no more letters. A payment is still checked.' : `${atCourt.text}.`]
+          : deal ? [deal.line, `${deal.text}.`]
           : blocked ? [`${AGENTS[blocked.agent]} needs help from a person`, blocked.agent === 'payment' ? 'Finance must look at the last payment. The agents start again when the other side replies or pays.' : 'Look at the reason below. You can try again there.']
             : c.stage === 'closed' ? ['This case is closed', c.recovered_minor ? `${inr(c.recovered_minor)} was recovered.` : '']
               : c.stage === 'stopped' ? ['This case has stopped', 'No agent will work on it.']

@@ -8,15 +8,18 @@ const FIRST: Partial<Record<DecisionType, string[]>> = {
   write_off: ['Compare what we can get with what it costs. The Money tab shows both.', 'Decide if we stop here or go on.'],
   demand_issue: ['Read the letter. You can edit the words, but not the amount.', 'Look at what they may say back, under Before you send.'],
   reply_issue: ['Read what they wrote.', 'Check that our answer fits it. You can edit the words, but not the amount.'],
-  settlement: ['Compare their offer with what we expect if we go on.', 'Read the letter that accepts the offer.'],
+  settlement: ['Read the letter that accepts the offer.', 'Sign the settlement agreement.'],
   payment_mismatch: ['Compare the payment with the amount we asked for.', 'Decide if this payment is right for this case.'],
 };
+
+/** The same for compliance, when the other side made an offer. */
+export const OFFER_STEPS = ['Compare their offer with what we expect to keep if we go on.', 'Press Take the offer, or Keep asking for all of it.'];
 
 /** What the person must do now, in order. */
 export function howTo(p: Proposal | undefined, reasonNeeded?: boolean): string[] {
   const first = p?.decision_type && FIRST[p.decision_type];
   if (!first) return [];
-  return reasonNeeded ? [...first, 'Write a short reason. It is needed here.', 'Press Approve or Reject.'] : [...first, 'Press Approve. A reason is only needed if you reject it' + (p.decision_type === 'fault_split' ? ' or change the share.' : '.')];
+  return reasonNeeded ? [...first, 'Write a short reason. It is needed here.', `Press ${p.decision_type === 'settlement' ? 'Sign the settlement' : 'Approve'} or Reject.`] : [...first, `Press ${p.decision_type === 'settlement' ? 'Sign the settlement' : 'Approve'}. A reason is only needed if you reject it` + (p.decision_type === 'fault_split' ? ' or change the share.' : '.')];
 }
 
 const WAITS = 'Nothing is sent. The case waits until you press Try again or add a paper.';
@@ -26,7 +29,7 @@ const AFTER: Partial<Record<DecisionType, [yes: string, no: string]>> = {
   write_off: ['The case stops, and we do not ask for the money.', 'We go on, and the Ask agent writes a letter.'],
   demand_issue: ['The letter goes to the other side, and we wait for their reply.', WAITS],
   reply_issue: ['Our answer goes to the other side, and we wait for them again.', WAITS],
-  settlement: ['The letter goes to the other side, and we wait for the payment.', 'Nothing is sent, and the case waits.'],
+  settlement: ['You sign the agreement, and the manager must approve it. Then the other side signs it and pays.', 'Nothing is sent, and their offer is open again.'],
   payment_mismatch: ['The case waits until finance has sorted out the payment.', 'The case waits until finance has sorted out the payment.'],
 };
 

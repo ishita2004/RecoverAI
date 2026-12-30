@@ -34,7 +34,7 @@ test.each([['finance', 'new-claim'], ['legal', 'missed-money'], ['admin', 'cases
 test('compliance reads the queue, without the button for a new claim', async () => {
   await signIn('compliance');
   await userEvent.click(await screen.findByRole('button', { name: 'Case queue' }));
-  expect(await screen.findByText('You can read every case.')).toBeTruthy();
+  expect(await screen.findByText('Nothing waits for you.')).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'New claim' })).toBeNull();
   await userEvent.click(await screen.findByRole('link', { name: 'C-1042' }));
   expect(await screen.findByText(/^This waits for specialist/)).toBeTruthy();

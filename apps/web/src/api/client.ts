@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, AdminPerson, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, GuideInfo, GuideText, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, AdminPerson, AgreementState, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, GuideInfo, GuideText, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
 const asked: string = import.meta.env.VITE_API_URL ?? '';
 /** In Docker it is just /api: the same address as the page, so localhost and 127.0.0.1 both work. */
@@ -99,10 +99,15 @@ export const api = {
   addDetails: (c: string, body: ClaimDetails) => optional(post<object>(`/cases/${id(c)}/details`, body)),
   extras: (c: string) => optional(get<Extras>(`/cases/${id(c)}/extras`)),
   chooseOffer: (c: string, offer: string, reason: string) => post<object>(`/cases/${id(c)}/offers/${id(offer)}/choose`, { reason }),
+  refuseOffer: (c: string, offer: string, reason: string) => post<object>(`/cases/${id(c)}/offers/${id(offer)}/refuse`, { reason }),
   addInjury: (c: string, paid_minor: number) => post<Extras>(`/cases/${id(c)}/injury`, { paid_minor }),
   decideInjury: (c: string, decision: 'follow_up' | 'leave_out', reason: string) => post<Extras>(`/cases/${id(c)}/injury/decision`, { decision, reason }),
   court: (c: string) => optional(get<CourtState>(`/cases/${id(c)}/court`)),
   askCourt: (c: string, reason: string) => post<CourtState>(`/cases/${id(c)}/court`, { reason }),
+  agreement: (c: string) => optional(get<AgreementState>(`/cases/${id(c)}/agreement`)),
+  sign: (p: string, body: { name: string; strokes: number[][]; agree: boolean; reason: string; changed_output: DecisionRequest['changed_output'] }) => post<AgreementState>(`/proposals/${id(p)}/sign`, body),
+  decideAgreement: (c: string, decision: 'approve' | 'reject', reason: string) => post<AgreementState>(`/cases/${id(c)}/agreement/decision`, { decision, reason }),
+  agreementFile: async (c: string) => (await send(`/cases/${id(c)}/agreement.pdf`)).blob(),
   changeAccess: (u: string, body: { action: 'removed' | 'back'; key: string; reason: string }) => post<AdminPerson>(`/admin/people/${id(u)}/access`, body),
   finder: () => optional(get<FinderOverview>('/finder')),
   finderClaims: (start: number, count: number) => get<FinderPage>(`/finder/claims?start=${start}&count=${count}`),

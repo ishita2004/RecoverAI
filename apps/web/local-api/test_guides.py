@@ -191,3 +191,44 @@ def test_the_drawing_shows_the_real_graph():
     drawing = (Path(server.__file__).parents[1] / "docs/chatbot.md").read_text(encoding="utf-8")
     assert chat_graph.WITHOUT.get_graph().draw_mermaid().strip() in drawing
     assert assistant.KNOW.keys() == set(guides.ROLES)
+
+
+@pytest.mark.parametrize("said, kind", [
+    ("hi", "hello"), ("Hiii!", "hello"), ("Hello there", "hello"), ("good morning", "hello"), ("Hey, how are you?", "how"), ("what's up", "how"), ("who are you?", "who"), ("Hi, what can you do?", "who"), ("help", "who"), ("Are you a bot?", "who"),
+    ("thanks", "thanks"), ("Ok thank you so much!", "thanks"), ("that is great", "thanks"), ("ok", "ok"), ("You are wrong", "wrong"), ("that's not correct", "wrong"), ("What is wrong with C-1038?", None), ("bye", "bye"), ("Thank you, bye!", "bye"),
+    ("Ok, who approved it?", None), ("Hi, which papers are missing?", None), ("Is their offer good?", None), ("no reason", None), ("What can you do about the missing papers?", None), ("Help me with C-1038", None), ("How is C-1031 doing?", None), ("Who are they?", None), ("", None)])
+def test_it_knows_small_talk_from_a_question(said, kind):
+    assert assistant.chat(said) == kind
+
+
+@pytest.mark.parametrize("user", ROLE)
+def test_it_says_hello_without_ai_and_offers_questions_of_the_role(client, monkeypatch, user):
+    model = Talks()
+    for said in ("hi", "what can you do?", "thanks"):
+        a = with_model(client, monkeypatch, model, user, said, None if user == ADMIN else "C-1038")
+        assert a["kind"] == "talk" and a["sources"] == [] and a["steps"] == [] and a["follow"] == assistant.buttons(server.USERS[f"U-{user}"], user != ADMIN)
+        assert "find" not in text(a) and (said == "what can you do?" or server.USERS[f"U-{user}"].name.split()[0] in text(a))
+    assert not model.prompts and assistant.ROLES[ROLE[user]]["about"] in text(ask(client, user, "hi"))
+
+
+def test_a_question_after_hello_is_the_same_question(client):
+    for q in ("What needs my attention today?", "Which papers are missing?"):
+        assert ask(client, SPECIALIST, f"Hello, {q}")["answer"] == ask(client, SPECIALIST, q)["answer"]
+    assert ask(client, SPECIALIST, "hi approve the letter", "C-1038")["kind"] == "refused"
+
+
+def test_thanks_in_between_does_not_change_the_subject(client):
+    first = talk(client, SPECIALIST, "What did the police say about C-1038?", "thanks-talk")
+    assert first["case_id"] == "C-1038" and talk(client, SPECIALIST, "thanks", "thanks-talk")["kind"] == "talk"
+    a = client.post("/assistant/ask", headers=AUTH[1], json={"question": "Who approved it?", "talk": "thanks-talk", "before": "thanks"}).json()
+    assert a["case_id"] == "C-1038"
+
+
+def test_a_question_about_something_else_is_answered_kindly_and_only_asked_once(client, monkeypatch):
+    model = Talks({"found": False, "outside": True, "answer": [], "search": ["rain"]})
+    a = with_model(client, monkeypatch, model, SPECIALIST, "Will the police see rain tomorrow?")
+    assert a["kind"] == "talk" and "I can only help with our claims" in text(a) and a["follow"] and a["sources"] == [] and len(model.prompts) == 1
+    nothing = Talks()
+    assert with_model(client, monkeypatch, nothing, SPECIALIST, "Tell me a joke")["answer"] == a["answer"] and not nothing.prompts
+    proved = Talks({"found": True, "outside": True, "answer": [{"text": "K. Verma offered ₹1,80,000.", "from": [1, 2, 3]}]})
+    assert with_model(client, monkeypatch, proved, MANAGER, "Tell me about the offer they made", "C-1031")["kind"] == "ai"  # a proved answer always wins

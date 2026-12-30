@@ -129,7 +129,7 @@ export interface Extras {
     /** The offer less what we expect to keep if we go on. Negative when the offer is worse. */
     better_by_minor: number;
     /** Who has a limit high enough to approve it. */
-    approvers: string[];
+    approvers: string[]; /** Compliance must decide about it now. */ waiting?: boolean;
   } | null;
   injury: { paid_minor: number; share_minor: number | null; decision: 'follow_up' | 'leave_out' | null; reason: string | null } | null;
 }
@@ -161,7 +161,7 @@ export interface Notices { items: Notice[]; new: number }
 export interface AssistantHello { about: string; questions: string[]; case_id: string | null; guides?: number }
 export interface AssistantSource { n: number; label: string; text: string; path: string | null; case_id: string | null; source: Evidence | null }
 export interface AssistantAnswer {
-  kind: 'ai' | 'records' | 'not_found' | 'refused'; answer: { text: string; sources: number[] }[]; sources: AssistantSource[];
+  kind: 'ai' | 'records' | 'not_found' | 'refused' | 'talk'; answer: { text: string; sources: number[] }[]; sources: AssistantSource[];
   note: string | null; ask: { name: string; role: Role }[]; follow: string[]; case_id: string | null;
   steps?: string[]; // What the graph did, in plain words.
 }
@@ -197,6 +197,14 @@ export interface CourtState {
   case_id: string; why_not: string | null; letter: string | null;
   court: { state: 'asked' | 'sending' | 'sent' | 'rejected' | 'failed'; proposal_id: string; reason: string; problem: string | null; letter: string; asked_by: string; asked_at: string; sent_at: string | null;
     waits_for: Role[]; people: { name: string; role: Role }[]; approved: { name: string; role: Role }[] } | null;
+}
+
+export interface Signature { name: string; role: string | null; at: string; strokes: number[][] }
+/** GET /cases/{id}/agreement. `draft` is the text to sign, while a settlement letter waits for the signature of compliance. */
+export interface AgreementState {
+  case_id: string; draft: string | null;
+  agreement: { id: string; state: 'manager' | 'their_signature' | 'complete' | 'rejected'; proposal_id: string; amount_minor: number; text: string; code: string; ours: Signature; theirs: Signature | null;
+    check: { name: string; at: string; decision: 'approve' | 'reject'; reason: string } | null; /** The copies in Azure, in the folder of the claim. */ online?: string[] } | null;
 }
 
 /** GET /admin/overview: what is really running, for the admin pages. */
