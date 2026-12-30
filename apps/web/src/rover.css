@@ -1,0 +1,32 @@
+/* Rover, the mascot. Drawn in components/Rover.tsx. */
+.rover{flex:none;overflow:visible}.rover *{transform-box:fill-box}
+.rover-shell{fill:#a9e3cd}.rover-ear,.rover-light{fill:var(--orange)}.rover-screen{fill:#0c1714;stroke:#7accb7;stroke-width:2}
+.rover-stalk,.rover-arm{fill:none;stroke:#7accb7;stroke-width:4;stroke-linecap:round}.rover-arm{stroke-width:7}.rover-arm.left{transform-origin:100% 0}.rover-arm.right{transform-origin:0 0}
+.rover-eyes{fill:#8ff5d2;transform-origin:center;animation:rover-blink 4.8s infinite}.rover-face{transform:translate(var(--look-x,0),var(--look-y,0));transition:transform .15s ease-out}
+.rover-joy,.rover-mouth{fill:none;stroke:#8ff5d2;stroke-width:3.4;stroke-linecap:round}.rover-joy{opacity:0;stroke-width:4.4}
+.rover-coin circle{fill:#f8d264;stroke:#b98414;stroke-width:1.6}.rover-coin path{fill:none;stroke:#7a5406;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}.rover-coin{transform-origin:center}
+.rover-all{transform-origin:50% 100%}.rover-head{transform-origin:50% 100%;transition:transform .3s}
+.rover-wave{fill:none;stroke:var(--orange);stroke-width:2;opacity:0;transform-origin:center}
+.rover-sparks path{fill:#f8d264;opacity:0;transform-origin:center}
+.rover.thinking .rover-head{animation:rover-tilt 2.4s ease-in-out infinite}.rover.thinking .rover-light{animation:rover-lamp .8s ease-in-out infinite alternate}.rover.thinking .rover-wave{animation:rover-ring 1.3s ease-out infinite}
+.rover.sorry .rover-head{transform:rotate(-8deg)}.rover.sorry .rover-light{fill:#b9c5bf}.rover.sorry .rover-eyes{transform:scaleY(.55);animation:none}
+/* Under the mouse, or reached with the keyboard: it hops, smiles, waves, spins its coin and lights up. */
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-all{animation:rover-hop .7s cubic-bezier(.3,1.6,.5,1)}
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-eyes{opacity:0}
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-joy{opacity:1}
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-arm.right{animation:rover-hi .38s .1s ease-in-out infinite alternate both}
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-coin{animation:rover-spin .9s .1s ease-in-out 2}
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-wave{animation:rover-ring 1.1s ease-out infinite}
+:is(.rover:hover,:is(button,a):is(:hover,:focus-visible)>.rover) .rover-sparks path{animation:rover-spark 1.2s ease-out infinite}
+.rover-sparks path:nth-child(2){animation-delay:.25s!important}.rover-sparks path:nth-child(3){animation-delay:.5s!important}
+.ask-open:is(:hover,:focus-visible){box-shadow:0 0 0 3px #7accb780,0 0 34px #7accb7b3,0 12px 32px #13211d57}
+@keyframes rover-blink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes rover-tilt{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+@keyframes rover-lamp{to{opacity:.35}}
+@keyframes rover-ring{0%{opacity:.9;transform:scale(1)}100%{opacity:0;transform:scale(3)}}
+@keyframes rover-hop{0%,100%{transform:none}20%{transform:scale(1.08,.9)}50%{transform:translateY(-13px) scale(.96,1.06)}80%{transform:scale(1.05,.95)}}
+@keyframes rover-hi{from{transform:translateX(3px) rotate(-48deg) scale(1.3)}to{transform:translateX(3px) rotate(-88deg) scale(1.3)}}
+@keyframes rover-spin{50%{transform:scaleX(-1)}}
+@keyframes rover-spark{0%,100%{opacity:0;transform:scale(.2)}45%{opacity:1;transform:scale(1.2) rotate(40deg)}}
+/* With less motion nothing moves by itself. The small effects under the mouse stay, because the person starts them. */
+@media(prefers-reduced-motion:reduce){.rover-eyes,.rover.thinking :is(.rover-head,.rover-light){animation:none}}

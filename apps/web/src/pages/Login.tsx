@@ -5,6 +5,7 @@ import type { CodeSent, User } from '../api/types';
 import { CodeStep } from '../components/CodeStep';
 import { AgentPeek } from '../components/AgentPeek';
 import { Icon } from '../components/icons';
+import { Logo } from '../components/Logo';
 import { Scene } from '../components/Scene';
 import { initials, words } from '../format';
 import { WORK } from '../roles';
@@ -43,7 +44,7 @@ export function Login({ onSignIn }: { onSignIn: (u: User) => void }) {
   }
 
   return <main><div className="login">
-    <section className="glow"><Scene /><span className="brand"><a href="#/home">RecoverAI</a></span>
+    <section className="glow"><Scene /><span className="brand"><a href="#/home"><Logo />RecoverAI</a></span>
       <h1 className="big">Get back what the other side owes.<span>Six agents prepare each case. You make the decisions.</span></h1>
       <AgentPeek /></section>
     <section className="who-list">

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { api, ApiError } from '../src/api/client';
 import type { AssistantAnswer, User } from '../src/api/types';
+import { Rover } from '../src/components/Rover';
 import { AskPanel } from '../src/components/AskPanel';
 
 const me = { id: 'U-2', name: 'Imran Shaikh', role: 'manager' } as User;
@@ -21,7 +22,7 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 const open = async (openCase?: string) => {
   const view = render(<AskPanel user={me} openCase={openCase} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Ask a question' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Ask Rover' }));
   return view;
 };
 const type = (text: string) => { fireEvent.change(screen.getByLabelText('Your question'), { target: { value: text } }); fireEvent.click(screen.getByRole('button', { name: 'Send the question' })); };
@@ -64,17 +65,17 @@ test('Escape closes the panel, and the talk is still there', async () => {
   type('Tell me more');
   await screen.findByText(/They offered/);
   fireEvent.keyDown(document, { key: 'Escape' });
-  expect(screen.queryByRole('complementary', { name: 'Ask RecoverAI' })).toBeNull();
+  expect(screen.queryByRole('complementary', { name: 'Ask Rover' })).toBeNull();
   expect(document.body.classList.contains('asking')).toBe(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Ask a question' }));
-  expect(within(screen.getByRole('complementary', { name: 'Ask RecoverAI' })).getByText('Tell me more')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Ask Rover' }));
+  expect(within(screen.getByRole('complementary', { name: 'Ask Rover' })).getByText('Tell me more')).toBeTruthy();
 });
 
 test('an API without the assistant shows no button', async () => {
   vi.spyOn(api, 'assistant').mockResolvedValue(null);
   render(<AskPanel user={me} />);
   await act(async () => {});
-  expect(screen.queryByRole('button', { name: 'Ask a question' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Ask Rover' })).toBeNull();
 });
 
 test('an answer from a guide opens the right part, and says how it was found', async () => {
@@ -97,4 +98,9 @@ test('hello gets a friendly answer without a source line, and questions to choos
   expect(view.container.querySelector('.ask-from')).toBeNull();
   expect(screen.queryByText('How I found this')).toBeNull();
   expect(screen.getByRole('button', { name: 'Is their offer good?' })).toBeTruthy();
+});
+
+test('Rover, the mascot, shows how the last answer went', async () => {
+  const { container } = render(<><Rover /><Rover mood="thinking" /><Rover mood="sorry" /></>);
+  expect([...container.querySelectorAll('svg')].map((s) => [s.getAttribute('class'), s.getAttribute('aria-hidden')])).toEqual([['rover happy', 'true'], ['rover thinking', 'true'], ['rover sorry', 'true']]);
 });

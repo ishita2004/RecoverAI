@@ -1,10 +1,10 @@
 /* Ask RecoverAI: the button in the corner and the panel beside the page. */
-.ask-open{position:fixed;right:24px;bottom:24px;z-index:20;display:inline-flex;align-items:center;gap:9px;border:0;border-radius:99px;padding:14px 22px 14px 18px;background:var(--ink);color:var(--white);font-weight:600;font-size:16px;box-shadow:0 10px 30px #13211d47;cursor:pointer;transition:background .15s,transform .15s}
+.ask-open{position:fixed;right:24px;bottom:24px;z-index:20;display:inline-flex;align-items:center;gap:9px;border:0;border-radius:99px;padding:7px 22px 7px 12px;background:var(--ink);color:var(--white);font-weight:600;font-size:16px;box-shadow:0 10px 30px #13211d47;cursor:pointer;transition:background .15s,transform .15s}
 .ask-open,.ask-panel{view-transition-name:ask}::view-transition-group(ask){z-index:6}
 .ask-open:hover{background:#24463c;transform:translateY(-2px)}
 .ask-panel{position:fixed;top:0;right:0;bottom:0;z-index:28;width:min(440px,100vw);display:flex;flex-direction:column;background:var(--panel);box-shadow:-14px 0 50px #13211d2e;animation:ask-in .28s cubic-bezier(.2,.8,.2,1)}
-.ask-panel>header{display:flex;justify-content:space-between;gap:12px;padding:20px 20px 14px 24px;border-bottom:1px solid var(--line)}.ask-panel h2{margin:0;font-size:21px}.ask-panel>header p{margin:2px 0 0;font-size:14px;color:var(--muted)}
-.ask-close{flex:none;display:grid;place-items:center;width:38px;height:38px;border:0;border-radius:50%;background:none;color:var(--ink);cursor:pointer}.ask-close:hover{background:var(--accent-soft)}
+.ask-panel>header{display:flex;align-items:center;gap:12px;padding:20px 20px 14px 24px;border-bottom:1px solid var(--line)}.ask-panel h2{margin:0;font-size:21px}.ask-panel>header p{margin:2px 0 0;font-size:14px;color:var(--muted)}
+.ask-close{flex:none;align-self:flex-start;margin-left:auto;display:grid;place-items:center;width:38px;height:38px;border:0;border-radius:50%;background:none;color:var(--ink);cursor:pointer}.ask-close:hover{background:var(--accent-soft)}
 .ask-talk{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:18px 20px 14px 24px;overflow-wrap:anywhere}
 .ask-hello p{margin:0 0 6px;font-size:16px;line-height:1.45}.ask-hello .muted{font-size:14px}
 .ask-turn{padding-top:18px;scroll-margin-top:4px}

@@ -1,5 +1,5 @@
 @echo off
-rem Starts RecoverAI in Docker: 13 containers. Your cases of start-local.cmd are not touched.
+rem Starts RecoverAI in Docker: 15 containers. Your cases of start-local.cmd are not touched.
 cd /d "%~dp0docker"
 docker info >nul 2>&1 || (echo Please start Docker Desktop first, and wait until it says "Engine running". & pause & exit /b 1)
 set ENVFILE=
@@ -17,4 +17,6 @@ docker compose %ENVFILE% ps --format "table {{.Service}}\t{{.Status}}"
 echo.
 echo RecoverAI:      http://localhost:8080
 echo Temporal page:  http://localhost:8233
+echo API (Swagger):  http://localhost:8080/api/docs
+echo Grafana:        http://localhost:3002
 if not "%1"=="quiet" start http://localhost:8080

@@ -5,6 +5,8 @@ import { AskPanel } from './components/AskPanel';
 import { Bell } from './components/Bell';
 import { Guide, useGuide } from './components/Guide';
 import { Icon } from './components/icons';
+import { Logo } from './components/Logo';
+import { Rover } from './components/Rover';
 import { initials, words } from './format';
 import { go, useRoute } from './hooks';
 import { ADMIN } from './pages/Admin';
@@ -59,7 +61,7 @@ export function App() {
   }, [page, user]);
 
   if (checking) return <main><p className="muted" role="status">Loading</p></main>;
-  if (!user && !problem && (page === '' || page === 'home')) return <><header className="top guest"><div className="top-in"><a className="brand" href="#/home">RecoverAI</a><button className="btn main" onClick={() => go('sign-in')}>Sign in</button></div></header>
+  if (!user && !problem && (page === '' || page === 'home')) return <><header className="top guest"><div className="top-in"><a className="brand" href="#/home"><Logo />RecoverAI</a><button className="btn main" onClick={() => go('sign-in')}>Sign in</button></div></header>
     <Landing start={{ text: 'Sign in', path: 'sign-in' }} /></>;
   if (!user) return <>{problem && <div className="error" role="alert" style={{ margin: 24 }}>{problem}</div>}<Login onSignIn={(u) => go(page === 'paper' ? window.location.hash.slice(2) : startOf(u.role), () => { setProblem(null); setUser(u); })} /></>;
 
@@ -78,11 +80,11 @@ export function App() {
     else window.scrollTo?.({ top: 0, behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
   };
   return <Me value={user}><div className={demo && guide.at !== null ? 'with-guide' : undefined}>
-    <header className="top"><div className="top-in"><span className="brand">RecoverAI</span>
+    <header className="top"><div className="top-in"><span className="brand"><Logo />RecoverAI</span>
       <nav aria-label="Main" ref={menu}><button className="home" aria-current={page === 'home' ? 'page' : undefined} onClick={goHome}><Icon name="home" size={18} />Home</button>{nav.map(([path, name]) => <button key={path} aria-current={path === page || (path === '' && page === 'cases') ? 'page' : undefined} onClick={() => go(path, () => setFresh((n) => n + 1))}>{name}</button>)}</nav>
       {demo && guide.at === null && <button className="demo-start" aria-label="Guided demo" onClick={() => guide.show(0)}><Icon name="play" size={18} /><span>Guided demo</span></button>}
       <div className="who">{bell && <Bell key={user.id} openCase={page === 'cases' ? id : undefined} quiet={guide.at !== null} />}<span className="face" aria-hidden="true">{initials(user.name)}</span><span className="who-name"><b>{user.name}</b>{words(user.role)}</span><button className="link" onClick={() => { void api.signOut().catch(() => {}); setToken(null); go('sign-in', () => setUser(null)); }}>Sign out</button></div></div></header>
-    {page === 'home' ? <Landing start={{ text: `Open ${nav.find(([p]) => p === start)![1].toLowerCase()}`, path: start }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={mayOpen(user.role, 'missed-money') ? () => go('missed-money') : undefined} /> : <main>{!open && KNOWN.has(page) ? <section className="panel"><h1>This page is not for your role</h1><p>{words(user.role)}: {WORK[user.role].does.replace(/^./, (x) => x.toLowerCase())}.</p><button className="btn main" onClick={() => go(start)}>Go to {nav.find(([p]) => p === start)![1].toLowerCase()}</button></section> : page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'my-day' ? <MyDay key={fresh} user={user} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : page === 'guides' ? <Guides id={id} part={tab} /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
+    {page === 'home' ? <Landing start={{ text: `Open ${nav.find(([p]) => p === start)![1].toLowerCase()}`, path: start }} onDemo={demo && guide.at === null ? () => guide.show(0) : undefined} onFind={mayOpen(user.role, 'missed-money') ? () => go('missed-money') : undefined} /> : <main>{!open && KNOWN.has(page) ? <section className="panel"><Rover mood="sorry" size={76} /><h1>This page is not for your role</h1><p>{words(user.role)}: {WORK[user.role].does.replace(/^./, (x) => x.toLowerCase())}.</p><button className="btn main" onClick={() => go(start)}>Go to {nav.find(([p]) => p === start)![1].toLowerCase()}</button></section> : page === 'cases' && id ? <CasePage key={id} id={id} open={tab} /> : page === 'new-claim' ? <NewClaim key={fresh} /> : page === 'my-day' ? <MyDay key={fresh} user={user} /> : page === 'results' ? <Results /> : page === 'missed-money' ? <Finder /> : page === 'cheat' ? <Cheat /> : page === 'guides' ? <Guides id={id} part={tab} /> : AdminPage ? <AdminPage /> : page === '' || page === 'sign-in' ? <Queue /> : <p>This page does not exist. <a href="#/home">Go to the home page</a></p>}</main>}
     {mockLogin && <div className="mock">{usingMock ? 'Mock API with invented data. Changes are lost when you refresh.' : 'Connected to the API on this computer. Invented data only.'}</div>}
     {!usingMock && guide.at === null && page !== 'home' && <AskPanel key={user.id} user={user} openCase={page === 'cases' ? id : undefined} />}
     {demo && guide.at !== null && <Guide at={guide.at} show={guide.show} />}

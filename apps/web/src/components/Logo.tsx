@@ -1,0 +1,2 @@
+/** The logo: a coin, and an arrow that brings it back. The same drawing is in public/icon.svg. */
+export const Logo = () => <svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#13211d"/><path d="M8.2 11.2A9.2 9.2 0 1 1 10.1 23.1" fill="none" stroke="#c4efdf" strokeWidth="2.8" strokeLinecap="round"/><path d="M4.6 11.3 11 13.7 5.9 17.9z" fill="#c4efdf" stroke="#c4efdf" strokeWidth="1.6" strokeLinejoin="round"/><circle cx="16.4" cy="16" r="3.9" fill="#ff9a5c"/></svg>;

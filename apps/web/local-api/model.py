@@ -3,10 +3,13 @@
 import asyncio
 import json
 import re
+import time
 
 import httpx
 
 from agents.llm import ModelError, ModelSettings, OpenAICompatibleClient
+
+import watch
 
 REASONS = {
     400: "the model did not accept the request. Check MODEL_NAME",
@@ -26,6 +29,7 @@ class _Transport(httpx.AsyncBaseTransport):
 
     def __init__(self) -> None:
         self.status: int | None = None
+        self.usage: object = None  # the tokens, for the monitoring
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         body = json.loads(request.content)
@@ -41,7 +45,9 @@ class _Transport(httpx.AsyncBaseTransport):
                 asked = response.headers.get("retry-after", "")
                 await asyncio.sleep(min(int(asked), 30) if asked.isdigit() else wait)
         self.status = response.status_code
-        return httpx.Response(response.status_code, json=response.json() if response.is_success else {})
+        answer = response.json() if response.is_success else {}
+        self.usage = answer.get("usage") if isinstance(answer, dict) else None
+        return httpx.Response(response.status_code, json=answer)
 
 
 _NOTHING = re.compile(r"(no|none|nothing|there (is|are) no)\b[^.;]*(\b(conflict|disagree|contradict|inconsisten|discrepan)\w*[^.;]*)?\.?", re.IGNORECASE)
@@ -64,10 +70,12 @@ class ConnectedModel:
 
     async def complete_json(self, prompt_id: str, system: str, user: str, schema: dict | None = None) -> dict:
         transport = _Transport()  # one per request, because cases can run at the same time
+        start, ok = time.perf_counter(), False
         try:
             answer = await OpenAICompatibleClient(self.settings, transport).complete_json(prompt_id, system, user, schema)
             if isinstance(answer.get("conflicts"), list):
                 answer["conflicts"] = [c for c in answer["conflicts"] if not says_nothing(c)]
+            ok = True
             return answer
         except ModelError as e:
             if transport.status is None:
@@ -77,3 +85,5 @@ class ConnectedModel:
             raise e
         except ValueError:
             raise ModelError("The AI model sent an answer that is not JSON. Check MODEL_BASE_URL") from None
+        finally:
+            watch.model(ok, time.perf_counter() - start, transport.usage)

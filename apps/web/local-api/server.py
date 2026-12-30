@@ -60,7 +60,10 @@ import httpx  # noqa: E402
 from fastapi import Depends, FastAPI, File, Form, Header, Request, UploadFile  # noqa: E402
 from fastapi.exceptions import RequestValidationError  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.openapi.docs import get_swagger_ui_html  # noqa: E402
 from fastapi.responses import HTMLResponse, JSONResponse, Response  # noqa: E402
+from fastapi.routing import APIRoute  # noqa: E402
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer  # noqa: E402
 from pydantic import BaseModel, ConfigDict, Field  # noqa: E402
 from temporalio.client import Client  # noqa: E402
 from temporalio.common import WorkflowIDConflictPolicy  # noqa: E402
@@ -109,6 +112,7 @@ import reporting  # noqa: E402
 import sample_cases  # noqa: E402
 import saving  # noqa: E402
 import team_fixes  # noqa: E402
+import watch  # noqa: E402
 from agent_model import PreparedAnswers, _answering, _current_case, _refused  # noqa: E402,F401
 from model import ConnectedModel  # noqa: E402
 from worker import activities, agent_calls, rule_inputs, settings  # noqa: E402
@@ -239,6 +243,7 @@ async def _run_agent_with_case(agent: str, data: dict[str, Any]) -> dict[str, An
         return cautions.ask_legal(output, _cautions(case_id)) if agent == "eligibility" else _limit_fault(case_id, output, run) if agent == "liability" else output
     finally:  # also when the agent fails or is stopped
         X.running.pop(case_id, None)
+        watch.AGENT_SECONDS.labels(agent).observe(time.perf_counter() - begin)
         guard.write("agent", case_id=case_id, agent=agent, seconds=round(time.perf_counter() - begin, 1))
 
 
@@ -681,7 +686,23 @@ async def lifespan(_: FastAPI):
                 task.cancel()
 
 
-app = FastAPI(title="RecoverAI temporary local API", lifespan=lifespan)
+ABOUT_API = """\
+Every request that the website makes. All data is invented.
+
+**To try a request here:**
+1. Open **Sign in**, then `POST /login/code` with a person, for example `U-1`. The code comes by Gmail.
+2. Send the code to `POST /login/code/check`. The answer has a token.
+3. Press **Authorize**, paste the token, and press **Authorize** again.
+
+What you do here is real: a decision or a letter counts, just like in the website."""
+API_PATH = os.environ.get("API_ROOT_PATH", "")  # in Docker the website shows the API under /api, and the Swagger page must know that
+app = FastAPI(title="RecoverAI API", version="1.0", description=ABOUT_API, servers=[{"url": API_PATH or "/"}], docs_url=None, redoc_url=None, lifespan=lifespan)
+
+
+@app.get("/docs", include_in_schema=False)
+async def swagger():
+    return get_swagger_ui_html(openapi_url=API_PATH + "/openapi.json", title="RecoverAI API", swagger_favicon_url="/icon.svg" if API_PATH else "/other-side/icon.svg",
+                               swagger_ui_parameters={"docExpansion": "none", "defaultModelsExpandDepth": -1, "displayRequestDuration": True})
 
 
 class SaveChanges:
@@ -756,7 +777,11 @@ def _role_may(role: str, method: str, route: str) -> bool:
     return role in WHO_MAY.get(route, {role})
 
 
-async def signed_in(request: Request, authorization: str = Header("")) -> User:
+# Only for the Authorize button in Swagger. signed_in reads the header itself.
+_bearer = HTTPBearer(auto_error=False, description="The token from POST /login/code/check")
+
+
+async def signed_in(request: Request, authorization: str = Header(""), _: HTTPAuthorizationCredentials | None = Depends(_bearer)) -> User:
     """Mock login: the token is 'mock-<user id>', and anyone on this computer can use it. With a password or a code by Gmail only real tokens work."""
     token = authorization.removeprefix("Bearer ")
     user = USERS.get(login.user_of(token) or "") if LOGIN != "choose" else USERS.get(token.removeprefix("mock-")) if token.startswith("mock-") else None
@@ -2485,7 +2510,8 @@ async def admin_overview(user: User = Depends(signed_in)):
                      {"name": "AI model", "ok": X.model_answers, "note": "It answers." if X.model_answers else
                       "It does not answer. Sample claims still work, new claims do not." if MODEL_CONNECTED else "None is set. Sample claims still work, new claims do not."},
                      {"name": "Letters", "ok": True, "note": f"{len(X.systems.mailbox.received)} sent to the demo inbox."},
-                     {"name": "Documents", "ok": True, "note": f"{documents} saved on this computer. They are still here after a restart." if X.disk else f"{documents} kept in memory. They are lost when the API stops."}, *await remote.status()]}
+                     {"name": "Documents", "ok": True, "note": f"{documents} saved on this computer. They are still here after a restart." if X.disk else f"{documents} kept in memory. They are lost when the API stops."}, *await remote.status()],
+        "tools": remote.tools()}
 
 
 # ------------------------------------------------------------------ Ask RecoverAI (PROPOSED by role A)
@@ -2556,9 +2582,30 @@ async def one_guide(guide_id: str, user: User = Depends(signed_in)):
     return {"id": g.id, "title": g.title, "about": g.about, "roles": g.roles, "parts": [{"key": key, "title": title, "text": text} for key, title, text in g.parts]}
 
 
+@app.get("/metrics", include_in_schema=False)
+async def for_prometheus():
+    """Only counts and totals. The website does not pass this on, so only Prometheus inside Docker can read it."""
+    m = await metrics()
+    files = [STORE.case_file(c) for c in list(STORE._cases)]
+    watch.cases([f["case"]["stage"] for f in files], sum(p["status"] == "pending" for f in files for p in f["proposals"]), m["recovered_minor"], m["open_recoverable_minor"],
+                await asyncio.to_thread(_model_answers) if MODEL_CONNECTED else None)
+    return watch.answer_of_the_api()
+
+
 @app.get("/health")
 async def health():
     return {"status": "ok", "model": ("connected" if X.model_answers else "set, but it does not answer") if MODEL_CONNECTED else "prepared answers for the sample cases only"}
+
+
+# The chapters of the Swagger page. The first match counts.
+CHAPTERS = (("Sign in", ("/login", "/logout", "/me")), ("Settlement and court", ("/cases/{case_id}/agreement", "/cases/{case_id}/court", "/cases/{case_id}/offers", "/proposals/{proposal_id}/sign")),
+            ("Papers", ("/cases/{case_id}/documents", "/cases/{case_id}/papers", "/cases/{case_id}/read-again", "/documents")), ("Decisions", ("/proposals", "/cases/{case_id}/try-again", "/cases/{case_id}/fault-share")),
+            ("Ask RecoverAI", ("/assistant", "/guides")), ("The other side", ("/other-side", "/webhooks", "/fonts")), ("Admin", ("/admin", "/history", "/cheat", "/health")),
+            ("Numbers and reports", ("/insights", "/metrics", "/reporting", "/finder", "/my-day", "/notifications")), ("Cases", ("/cases", "/claims")))
+for _route in app.routes:
+    if isinstance(_route, APIRoute):
+        _route.tags = [next((name for name, starts in CHAPTERS if _route.path.startswith(starts)), "Other")]
+app.openapi_tags = [{"name": name} for name in ("Sign in", "Cases", "Papers", "Decisions", "Settlement and court", "The other side", "Ask RecoverAI", "Numbers and reports", "Admin")]
 
 
 if __name__ == "__main__":

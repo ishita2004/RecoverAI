@@ -113,3 +113,13 @@ async def status() -> list[dict[str, Any]]:
         return list(await asyncio.gather(
             *(ask(client, f"agent-{n}", f"{n.capitalize()} agent", "Its cases wait until it is started again.") for n in AGENTS.values()),
             *(ask(client, n, f"{n.capitalize()} service", "The API does its work.") for n in HELPERS)))
+
+
+def tools() -> list[dict[str, str]]:
+    """Pages for the people who look after the app. The ports are in docker/docker-compose.yml."""
+    if not on():
+        return [{"name": "Swagger", "url": "/docs", "about": "Every request of the API, to read and to try."}]
+    return [{"name": "Swagger", "url": "/docs", "about": "Every request of the API, to read and to try."},
+            {"name": "Grafana", "url": "http://localhost:3002", "about": "Charts of the requests, the agents, the AI and the cases."},
+            {"name": "Prometheus", "url": "http://localhost:9092/alerts", "about": "Collects the numbers and shows the alerts."},
+            {"name": "Temporal", "url": "http://localhost:8233", "about": "The step of every case."}]

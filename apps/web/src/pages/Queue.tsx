@@ -4,6 +4,7 @@ import type { Case, CaseScore, CourtState, DecisionType, PortfolioMetrics, Propo
 import { LevelTag } from '../components/Insights';
 import { Icon, type IconName } from '../components/icons';
 import { Ring, Status, Steps, Table } from '../components/ui';
+import { Rover } from '../components/Rover';
 import { DECISIONS, day, daysLeft, inr, stepName } from '../format';
 import { go, useLoad } from '../hooks';
 import { useMay } from '../roles';
@@ -93,5 +94,5 @@ export function Queue() {
         <td>{c.limitation_date ? <>{day(c.limitation_date)}{days !== null && days <= 90 && !isOver(c) && <span className="soon">{daysLeft(days)}</span>}</> : <span className="tag bad">Not known</span>}</td>
         <td className="num strong">{c.recoverable_minor === null ? <span className="muted">{isOver(c) ? 'Finished' : 'Not valued yet'}</span> : inr(c.recoverable_minor)}</td>
         <td className="num">{c.expected_net_minor === null ? <span className="muted">{isOver(c) ? 'Finished' : 'Not valued yet'}</span> : inr(c.expected_net_minor)}</td></tr>)}
-    </Table>{shown.length === 0 && <p className="muted empty">{text ? `No case matches “${search.trim()}”.` : rows.length ? 'No cases to show.' : may('new_claim') ? 'There are no cases yet. Add one with New claim.' : 'There are no cases yet.'}</p>}</div></>;
+    </Table>{shown.length === 0 && !text && !rows.length && <Rover size={84} />}{shown.length === 0 && <p className="muted empty">{text ? `No case matches “${search.trim()}”.` : rows.length ? 'No cases to show.' : may('new_claim') ? 'There are no cases yet. Add one with New claim.' : 'There are no cases yet.'}</p>}</div></>;
 }

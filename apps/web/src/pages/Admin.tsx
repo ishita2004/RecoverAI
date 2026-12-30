@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { api } from '../api/client';
+import { api, pageUrl } from '../api/client';
 import { users } from '../api/mockData';
 import type { AdminOverview, AdminPerson, CaseEvent, Stage, User } from '../api/types';
 import { Confirm } from '../components/Confirm';
@@ -79,6 +79,7 @@ const Settings = () => <Page title="Settings" about="The values the rules use no
   <div className="panel"><Table head={['Setting', 'Value']}>{d.settings.map((s) => <tr key={s.name}><td>{s.name}</td><td><b>{s.value}</b></td></tr>)}</Table></div>}</Page>;
 
 const Health = () => <Page title="System health" about="Checked when you opened this page.">{(d) =>
-  <ul className="services">{d.services.map((s) => <li key={s.name} className={s.ok ? 'good' : 'bad'}><span className={`tag ${s.ok ? 'good' : 'bad'}`}>{s.state ?? (s.ok ? 'Running' : 'Not answering')}</span><b>{s.name}</b><p>{s.note}</p></li>)}</ul>}</Page>;
+  <><ul className="services">{d.services.map((s) => <li key={s.name} className={s.ok ? 'good' : 'bad'}><span className={`tag ${s.ok ? 'good' : 'bad'}`}>{s.state ?? (s.ok ? 'Running' : 'Not answering')}</span><b>{s.name}</b><p>{s.note}</p></li>)}</ul>
+    {!!d.tools?.length && <section className="panel tools"><h2>Tools</h2><p className="muted">Each one opens in a new tab.</p><ul>{d.tools.map((t) => <li key={t.name}><a className="link" href={pageUrl(t.url)} target="_blank" rel="noreferrer">{t.name}</a><span>{t.about}</span></li>)}</ul></section>}</>}</Page>;
 
 export const ADMIN = { people: People, activity: Activity, settings: Settings, health: Health };

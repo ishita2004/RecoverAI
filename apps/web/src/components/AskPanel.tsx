@@ -6,6 +6,7 @@ import { go } from '../hooks';
 import '../ask.css';
 import { DocumentViewer } from './DocumentViewer';
 import { Icon } from './icons';
+import { type Mood, Rover } from './Rover';
 
 interface Turn { id: number; question: string; about?: string; answer?: AssistantAnswer; error?: string }
 const FROM: Record<AssistantAnswer['kind'], string> = { ai: 'Written by AI from these sources', records: 'From the records', not_found: 'Not in the papers or guides', refused: 'Not possible here', talk: '' };
@@ -80,15 +81,16 @@ export function AskPanel({ user, openCase }: { user: User; openCase?: string }) 
   const send = (e: FormEvent) => { e.preventDefault(); ask(text); };
 
   if (!hello) return null; // This API does not have it.
+  const mood: Mood = waiting ? 'thinking' : last?.error || last?.answer?.kind === 'not_found' || last?.answer?.kind === 'refused' ? 'sorry' : 'happy';
   const ideas = last?.answer && last.about === openCase ? last.answer.follow : hello.questions;
   return <>
-    {!open && <button className="ask-open" ref={button} aria-expanded={false} onClick={() => setOpen(true)}><Icon name="chat" size={20} />Ask a question</button>}
-    {open && <aside className="ask-panel" aria-label="Ask RecoverAI" ref={panel}>
-      <header><div><h2>Ask RecoverAI</h2><p>For {user.name}, {words(user.role).toLowerCase()}{hello.case_id ? <>, about <b>{hello.case_id}</b></> : null}</p></div>
+    {!open && <button className="ask-open" ref={button} aria-expanded={false} onClick={() => setOpen(true)}><Rover size={38} />Ask Rover</button>}
+    {open && <aside className="ask-panel" aria-label="Ask Rover" ref={panel}>
+      <header><Rover mood={mood} size={58} /><div><h2>Ask Rover</h2><p>For {user.name}, {words(user.role).toLowerCase()}{hello.case_id ? <>, about <b>{hello.case_id}</b></> : null}</p></div>
         <button className="ask-close" aria-label="Close" onClick={close}><Icon name="close" size={18} /></button></header>
       <div className="ask-talk">
         {paper ? <div className="ask-paper"><button className="link" onClick={() => setPaper(null)}>Back to the answer</button><DocumentViewer source={paper} /></div> : <>
-          <div className="ask-hello"><p>{hello.about}</p><p className="muted">I show where every answer comes from. I only read, so I never approve or send anything.</p>{!!hello.guides && <p className="muted">I also know the <a href="#/guides">{hello.guides} company guides</a> for your role.</p>}</div>
+          <div className="ask-hello"><p>I am Rover, the helper of RecoverAI. {hello.about}</p><p className="muted">I show where every answer comes from. I only read, so I never approve or send anything.</p>{!!hello.guides && <p className="muted">I also know the <a href="#/guides">{hello.guides} company guides</a> for your role.</p>}</div>
           <div aria-live="polite">{turns.map((t) => <div className="ask-turn" key={t.id} ref={t === last ? end : undefined}><p className="ask-question">{t.question}{t.about && t.about !== openCase && <small>{t.about}</small>}</p><Answer turn={t} onPaper={setPaper} onLeave={() => { if (window.innerWidth < 1100) close(); }} /></div>)}</div>
           {!waiting && <div className="ask-ideas" aria-label="Questions you can ask" role="group">{ideas.map((q) => <button key={q} onClick={() => ask(q)}>{q}</button>)}</div>}
         </>}

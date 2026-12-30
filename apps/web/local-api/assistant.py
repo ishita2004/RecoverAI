@@ -623,7 +623,7 @@ def chat_back(kind: str, user: Any, has_case: bool) -> dict[str, Any]:
     name, about = user.name.split()[0], ROLES[user.role]["about"]
     topics = "the system or a rule" if user.role == "admin" else "a case, a paper or a rule"
     say = {"hello": f"Hello {name}. {about} Ask me about {topics}, or choose a question below.",
-           "who": f"I am the assistant of RecoverAI. {about} I read what your role may see and show where every answer comes from. I cannot approve, send or change anything. Ask me about {topics}, or choose a question below.",
+           "who": f"I am Rover, the assistant of RecoverAI. {about} I read what your role may see and show where every answer comes from. I cannot approve, send or change anything. Ask me about {topics}, or choose a question below.",
            "how": f"I am ready to help, {name}. What do you want to know?",
            "thanks": f"You are welcome, {name}. Ask me if you need anything else.",
            "ok": f"All right. Ask me about {topics} when you need it.",

@@ -1,0 +1,23 @@
+# Alerts of the Docker app. They show in Prometheus under Alerts, and on the Grafana dashboard. Nobody gets a message yet.
+groups:
+  - name: RecoverAI
+    rules:
+      - alert: PartIsDown
+        expr: up == 0
+        for: 1m
+        labels: {level: high}
+        annotations: {summary: "{{ $labels.part }} does not answer"}
+      - alert: AiModelIsDown
+        expr: recoverai_model_up == 0
+        for: 2m
+        labels: {level: high}
+        annotations: {summary: "The AI model does not answer. New claims wait."}
+      - alert: ServerErrors
+        expr: sum(increase(recoverai_requests_total{status="500"}[10m])) > 0
+        labels: {level: medium}
+        annotations: {summary: "The API had an unexpected error in the last 10 minutes"}
+      - alert: SlowAnswers
+        expr: histogram_quantile(0.95, sum by (le) (rate(recoverai_request_seconds_bucket[10m]))) > 2
+        for: 5m
+        labels: {level: medium}
+        annotations: {summary: "95 of 100 answers take longer than 2 seconds"}

@@ -18,9 +18,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+import watch
+
 REQUEST_ID: ContextVar[str] = ContextVar("request_id", default="")
 _ID = re.compile(r"R-[0-9a-f]{10}")
 SLOW_MS = 2000
+QUIET = ("/health", "/metrics")  # Docker and Prometheus ask these all day
 MINUTE = 60.0
 
 # name, how many in one minute for one person, method, path. The first match counts, and every request also counts for "all".
@@ -60,7 +63,7 @@ class Limits:
 
     def wait(self, who: str, method: str, path: str) -> tuple[str, int] | None:
         """None if this may go on. Otherwise what was too much, and the seconds to wait. A refused request does not count."""
-        if not self.on or method == "OPTIONS" or path == "/health":
+        if not self.on or method == "OPTIONS" or path in QUIET:
             return None
         now, groups = time.monotonic(), [("all", ALL)]
         if found := next(((name, most) for name, most, m, p in LIMITS if m == method and p.fullmatch(path)), None):
@@ -146,9 +149,12 @@ class Guard:
                 else:
                     await refuse(500, "server_error", f"Something went wrong on our side. Please try again. If it happens again, tell the administrator this number: {number}.")
         ms = (time.perf_counter() - start) * 1000
-        if scope["path"] == "/health":
+        if scope["path"] in QUIET:
             return
+        route = getattr(scope.get("route"), "path", "unknown")
         _times.append((time.monotonic(), ms, status))
+        if scope["method"] != "OPTIONS":
+            watch.request(scope["method"], route, status, ms)
         # The pages ask again every second or two. Those answers are only counted, or the log would be full of them.
         if scope["method"] not in ("GET", "OPTIONS") or status >= 400 or ms > SLOW_MS:
-            write("request", method=scope["method"], route=getattr(scope.get("route"), "path", "unknown"), status=status, ms=round(ms), user=user, **broke)
+            write("request", method=scope["method"], route=route, status=status, ms=round(ms), user=user, **broke)

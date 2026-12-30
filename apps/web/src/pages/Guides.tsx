@@ -22,7 +22,7 @@ export function Guides({ id, part }: { id?: string; part?: string }) {
   if (id) return <OneGuide key={id} id={id} part={part} />;
   if (error) return <Status error={error} retry={reload} />;
   const mine = data?.items.filter((g) => g.mine) ?? [], others = data?.items.filter((g) => !g.mine) ?? [];
-  return <><h1>Guides</h1><p className="muted">The rules and explanations for your role. Ask a question uses them too, and shows the part it used.</p>
+  return <><h1>Guides</h1><p className="muted">The rules and explanations for your role. Rover uses them too, and shows the part it used.</p>
     {data && !mine.length && <p className="panel muted">There are no guides here.</p>}
     <ul className="guide-list">{mine.map((g) => <li key={g.id}><a className="panel" href={`#/guides/${g.id}`}><Icon name="file" size={22} /><span><b>{g.title}</b><span>{g.about}</span><small>{g.parts.length} parts</small></span></a></li>)}</ul>
     {others.length > 0 && <p className="muted small">For other roles: {others.map((g) => `${g.title} (${g.roles.filter((r) => r !== 'compliance').map((r) => words(r).toLowerCase()).join(', ')})`).join('; ')}.</p>}</>;

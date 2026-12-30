@@ -25,6 +25,7 @@ import finder  # noqa: E402
 import guard  # noqa: E402
 import sample_cases  # noqa: E402
 import team_fixes  # noqa: E402
+import watch  # noqa: E402
 from model import ConnectedModel  # noqa: E402
 
 logging.basicConfig(level=logging.WARNING)
@@ -70,6 +71,7 @@ def _sample_of(case_id: str) -> sample_cases.Sample | None:
 team_fixes.apply()  # the same small fixes as in the API
 set_model_client(agent_model.ModelForCase(_sample_of, lambda _: _run.get().prepared, ConnectedModel() if os.environ.get("MODEL_BASE_URL") else None))
 app = FastAPI(title=f"RecoverAI agent: {AGENT}", docs_url=None, redoc_url=None)
+watch.page(app)
 
 
 @app.post("/run")

@@ -217,6 +217,8 @@ export interface AdminOverview {
   events: CaseEvent[];
   settings: { name: string; value: string }[];
   services: { name: string; ok: boolean; note: string; state?: string }[];
+  /** Pages for the people who look after the app. A url that starts with / belongs to the API. */
+  tools?: { name: string; url: string; about: string }[];
 }
 /** GET /insights: the score of every case, for the queue. */
 export interface CaseScore { case_id: string; score: number | null; level: Level | null; cautions?: string[] }

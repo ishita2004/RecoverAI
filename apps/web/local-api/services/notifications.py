@@ -8,8 +8,10 @@ from fastapi import FastAPI
 from pydantic import BaseModel
 
 import notices
+import watch
 
 app = FastAPI(title="RecoverAI notifications", docs_url=None, redoc_url=None)
+watch.page(app)
 
 
 class Ask(BaseModel):

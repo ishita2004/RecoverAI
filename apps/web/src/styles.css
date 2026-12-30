@@ -19,7 +19,7 @@ button{cursor:pointer}
 :focus-visible{outline:3px solid var(--ink);outline-offset:2px}
 .top{position:sticky;top:0;z-index:20;background:var(--bg)}
 .top-in{max-width:1240px;margin:0 auto;display:flex;align-items:center;gap:10px 24px;padding:14px 24px;flex-wrap:wrap}
-.brand{font-weight:700;font-size:21px;letter-spacing:-.03em}
+.brand{display:inline-flex;align-items:center;gap:9px;font-weight:700;font-size:21px;letter-spacing:-.03em}.brand svg{flex:none}.brand a{display:inline-flex;align-items:center;gap:9px}
 .who{margin-left:auto;display:flex;align-items:center;gap:12px;font-size:13px}
 .who-name{line-height:1.3;color:var(--muted);margin-right:8px}.who-name b{display:block;color:var(--ink);font-size:14px;font-weight:600}
 .face{width:38px;height:38px;flex:none;border-radius:50%;background:var(--them-soft);color:var(--them-ink);display:grid;place-items:center;font-weight:650;font-size:14px}
@@ -233,3 +233,4 @@ nav .home{display:flex;align-items:center;gap:6px}
 .talk li.new{animation:come .4s cubic-bezier(.2,.8,.2,1)}@keyframes come{from{opacity:0;transform:translateY(10px)}}
 .attached{margin:8px 0 0;font-size:13px;color:var(--muted)}.attached .tag{color:var(--ink)}
 @media(max-width:820px){.talk li{max-width:100%}}@media(prefers-reduced-motion:reduce){.talk li.new{animation:none}}
+.panel.tools{margin-top:8px}.tools ul{list-style:none;margin:0;padding:0;display:grid;gap:10px}.tools li{display:grid;grid-template-columns:120px minmax(0,1fr);gap:4px 16px}

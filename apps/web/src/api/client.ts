@@ -12,6 +12,9 @@ export const mockLogin = usingMock || ['localhost', '127.0.0.1'].includes(new UR
 /** The demo page where a person plays the other side. Only the local API has it. */
 export const otherSideUrl = !usingMock && mockLogin ? `${API_URL}/other-side` : null;
 
+/** A page of the API itself, such as Swagger. */
+export const pageUrl = (url: string) => (url.startsWith('/') ? API_URL + url : url);
+
 const TOKEN_KEY = 'recoverai_token';
 export const getToken = () => sessionStorage.getItem(TOKEN_KEY);
 export const setToken = (t: string | null) => (t ? sessionStorage.setItem(TOKEN_KEY, t) : sessionStorage.removeItem(TOKEN_KEY));

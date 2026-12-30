@@ -8,7 +8,10 @@ from documents.reader import OcrNotAvailable, UnsupportedDocumentType, read_page
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
 
+import watch
+
 app = FastAPI(title="RecoverAI documents", docs_url=None, redoc_url=None)
+watch.page(app)
 
 
 class Paper(BaseModel):

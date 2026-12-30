@@ -1,0 +1,140 @@
+# Runs on GitHub after every push and for every pull request. PROPOSED by role A.
+# 1. All tests, side by side.  2. If all pass: build the Docker images, start the whole app and check that it answers.
+# 3. Only if a person asks for it (Actions, CI/CD, Run workflow, tick "publish"): save the images in GitHub's registry.
+# It needs no keys: the tests use prepared answers instead of the real AI model, and invented data.
+name: CI/CD
+
+on:
+  push:
+    branches: [main, backend]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      publish: {description: "Save the Docker images in GitHub's registry", type: boolean, default: false}
+
+permissions: {contents: read}
+
+concurrency:   # a newer push stops the run of the older one
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  website:
+    name: Website tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults: {run: {working-directory: apps/web}}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: {node-version: 24, cache: npm, cache-dependency-path: apps/web/package-lock.json}
+      - run: npm ci --no-audit --no-fund
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx vite build
+
+  api:
+    name: API tests (${{ matrix.part }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false   # one failure does not hide another
+      matrix:
+        include:
+          - {part: cases, tests: test_server.py test_sample_cases.py test_extras.py test_people.py test_review_fixes.py test_court.py test_mail_code.py}
+          - {part: pages, tests: test_restart.py test_empty_start.py test_notices.py test_next_step.py test_wow.py test_insights.py test_desk.py test_guard.py test_watch.py}
+          - {part: agents, tests: test_with_model.py test_other_side.py test_paper_edits.py test_fault_share.py}
+          - {part: letters, tests: test_letters.py test_roles.py test_services.py test_cautions.py}
+          - {part: chatbot and settlement, tests: test_agreement.py test_guides.py test_assistant.py}
+          - {part: database and storage, tests: test_database.py test_backup.py test_blobs.py, servers: true}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.14", cache: pip, cache-dependency-path: "**/requirements.txt"}
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends tesseract-ocr fonts-dejavu-core
+      - run: pip install -q -r apps/web/local-api/requirements.txt
+      - name: Start a test database and a test storage
+        if: matrix.servers
+        run: |
+          docker run -d --name recoverai-pgtest -e POSTGRES_PASSWORD=test -p 127.0.0.1:55432:5432 pgvector/pgvector:pg16
+          docker run -d --name recoverai-aztest -p 127.0.0.1:55100:10000 mcr.microsoft.com/azure-storage/azurite azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+          timeout 60 sh -c 'until docker exec recoverai-pgtest pg_isready -h 127.0.0.1 -U postgres; do sleep 1; done'
+      - run: python -m pytest -q -rs -p no:cacheprovider ${{ matrix.tests }}
+        working-directory: apps/web/local-api
+
+  every-test-file:
+    name: No test file is forgotten
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          for f in apps/web/local-api/test_*.py; do
+            grep -q "$(basename "$f")" .github/workflows/ci.yml || { echo "$(basename "$f") is not in ci.yml"; missing=1; }
+          done
+          exit "${missing:-0}"
+
+  team:
+    name: Agents, rules, workflow and contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with: {python-version: "3.14", cache: pip, cache-dependency-path: "**/requirements.txt"}
+      - run: sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends tesseract-ocr
+      - run: pip install -q -r apps/web/local-api/requirements.txt
+      - run: python -m pytest -q -rs apps/connectors apps/worker packages
+      - run: python -m pytest -q -rs contracts
+
+  docker:
+    name: Build and start the whole app
+    needs: [website, api, every-test-file, team]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env: {COMPOSE_FILE: apps/web/docker/docker-compose.yml}
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose build case-api web
+      - run: docker compose up -d --no-build --wait --wait-timeout 420
+      - name: Check that every part answers
+        run: |
+          set -e
+          curl -fsS http://localhost:8080/ | grep -q RecoverAI
+          curl -fsS http://localhost:8080/api/health
+          curl -fsS http://localhost:8080/api/openapi.json | grep -q '"RecoverAI API"'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://localhost:8080/api/metrics)" = 404
+          curl -fsS http://localhost:3002/api/dashboards/uid/recoverai-app | grep -q "RecoverAI app"
+          for _ in $(seq 30); do
+            up=$(curl -fsS 'http://localhost:9092/api/v1/query?query=sum(up)' | grep -o '"[0-9]*"\]' | tr -dc 0-9); [ "$up" = 10 ] && break; sleep 2
+          done
+          echo "Prometheus sees $up of 10 parts"; test "$up" = 10
+      - if: failure()
+        run: docker compose ps -a; docker compose logs --tail 60
+      - if: always()
+        run: docker compose down -v
+      - name: Keep the images for the next job
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        run: docker save recoverai-demo/api:local recoverai-demo/web:local | gzip > images.tar.gz
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'workflow_dispatch' && inputs.publish
+        with: {name: images, path: images.tar.gz, retention-days: 1}
+
+  publish:
+    name: Save the images in the registry
+    if: github.event_name == 'workflow_dispatch' && inputs.publish
+    needs: docker
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions: {contents: read, packages: write}
+    steps:
+      - uses: actions/download-artifact@v8
+        with: {name: images}
+      - uses: docker/login-action@v4
+        with: {registry: ghcr.io, username: "${{ github.actor }}", password: "${{ github.token }}"}
+      - env: {OWNER: "${{ github.repository_owner }}"}
+        run: |
+          docker load -i images.tar.gz
+          for part in api web; do for tag in latest "${GITHUB_SHA::7}"; do
+            docker tag recoverai-demo/$part:local "ghcr.io/${OWNER,,}/recoverai-$part:$tag"; docker push -q "ghcr.io/${OWNER,,}/recoverai-$part:$tag"
+          done; done

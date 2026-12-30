@@ -2,6 +2,7 @@ import { useCallback, useEffect } from 'react';
 import { api } from '../api/client';
 import type { OtherSide, PaperFile } from '../api/types';
 import { DocumentViewer } from '../components/DocumentViewer';
+import { Logo } from '../components/Logo';
 import { addedText, NewTab, removedText } from '../components/Papers';
 import { Status } from '../components/ui';
 import '../desk.css';
@@ -26,7 +27,7 @@ export function PaperTab({ caseId, paper, page, quote }: { caseId: string; paper
   const details = paper === 'other-side', file = data?.papers?.files?.find((f) => f.id === paper), old = data?.papers?.removed?.find((r) => r.id === paper), them = data?.papers?.other_side;
   const name = details ? 'Third-party insurer details' : file || old ? words((file ?? old)!.type) : 'Paper';
   useEffect(() => { const before = document.title; document.title = `${name}, ${details ? caseId : paper}`; return () => { document.title = before; }; }, [name, details, caseId, paper]);
-  return <><header className="top"><div className="top-in"><span className="brand">RecoverAI</span></div></header>
+  return <><header className="top"><div className="top-in"><span className="brand"><Logo />RecoverAI</span></div></header>
     <main className="paper-tab"><h1>{name}</h1><p className="muted">Case {caseId}{file && `, ${addedText(file)}`}</p>
       {old && <p className="notice">This paper is not on the case any more. {removedText(old)}</p>}
       {!details ? <DocumentViewer source={{ document_id: paper, page, fact: quote }} />

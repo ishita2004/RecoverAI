@@ -10,8 +10,11 @@ Start: open Docker Desktop, wait for "Engine running", then double-click `start-
 | http://localhost:8080/other-side | The other side: inbox, reply, pay |
 | http://localhost:8081 | The database, only to look at. Double-click `show-database.cmd` first |
 | http://localhost:8233 | Temporal: the step of every case |
+| http://localhost:8080/api/docs | Swagger: every request of the API, to read and to try |
+| http://localhost:3002 | Grafana: charts of the requests, agents, AI and cases. No sign-in, only to look at |
+| http://localhost:9092 | Prometheus: collects the numbers, and shows the alerts |
 
-## The 13 containers
+## The 15 containers
 
 | Container | Its job | Gets the AI key |
 |---|---|---|
@@ -23,6 +26,8 @@ Start: open Docker Desktop, wait for "Engine running", then double-click `start-
 | `documents` | Turns papers and scans into text | no |
 | `letters` | Letter check and the PDF report | no |
 | `notifications` | The bell and the pop-ups | no |
+| `prometheus` | Asks ten containers for their numbers every 15 seconds, and keeps them for 15 days | no |
+| `grafana` | Shows the numbers as charts | no |
 
 - Agents never call each other. `case-api` gives an agent one case, gets a suggestion back, and waits for a person.
 - Agents and helpers store nothing, so they can be stopped, started and copied.
@@ -30,7 +35,8 @@ Start: open Docker Desktop, wait for "Engine running", then double-click `start-
 - If an agent is stopped, only the cases at its step wait. Start it and press **Try again**.
 - If `postgres` is stopped, the website goes on with its file, and PostgreSQL gets what it missed when it is back.
 - If a helper is stopped, `case-api` does its work. The check before an approval always runs in `case-api`.
-- Only the website and the Temporal page are open, and only on this computer.
+- Only the website, Temporal, Grafana and Prometheus are open, and only on this computer.
+- If `prometheus` or `grafana` is stopped, the website works as before.
 
 ## Things to show
 
@@ -45,6 +51,13 @@ docker compose exec postgres psql -U recoverai -c "SELECT * FROM recoverai.repor
 ```
 
 The admin page (sign in as Dev Rao) shows every container and if it answers.
+
+## The monitoring
+
+- Every container of ours has a page `/metrics` (`local-api/watch.py`). It has only counts, times and totals: no names, case numbers, questions or papers. The website does not pass this page on.
+- The charts are in `infra/monitoring/grafana/dashboards/recoverai-app.json`. Role D's own dashboard is there too, and it gets its numbers from the same place.
+- The alerts are in `infra/monitoring/alerts.yml`: a container is down, the AI model is down, an unexpected error, slow answers. They only show on the page. Nobody gets a message yet.
+- To see an alert: stop one agent (`docker compose stop agent-ask`), wait two minutes, look at Grafana, then start it again.
 
 ## Data
 

@@ -1,4 +1,4 @@
-# The chatbot (Ask RecoverAI)
+# The chatbot (Ask Rover)
 
 The chatbot answers questions about the claims and about the rules of the company. It only reads. LangGraph runs its steps:
 

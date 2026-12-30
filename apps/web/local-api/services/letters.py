@@ -8,8 +8,10 @@ from pydantic import BaseModel
 
 import letters
 import report
+import watch
 
 app = FastAPI(title="RecoverAI letters", docs_url=None, redoc_url=None)
+watch.page(app)
 
 
 class Letter(BaseModel):
