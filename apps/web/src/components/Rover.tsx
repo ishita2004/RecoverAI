@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import '../rover.css';
+import { calm } from '../move';
 
 export type Mood = 'happy' | 'thinking' | 'sorry';
 
@@ -7,7 +8,7 @@ export type Mood = 'happy' | 'thinking' | 'sorry';
 function useLook() {
   const ref = useRef<SVGSVGElement>(null);
   useEffect(() => {
-    if (window.matchMedia?.('(prefers-reduced-motion:reduce)').matches) return;
+    if (calm()) return;
     let frame = 0;
     const look = (e: PointerEvent) => {
       cancelAnimationFrame(frame);

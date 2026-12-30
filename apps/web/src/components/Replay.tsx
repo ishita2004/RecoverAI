@@ -6,14 +6,14 @@ import { useLoad } from '../hooks';
 import { at, HIT, plan, SIZE, type Ground, type Plan } from '../replayScenes';
 import '../wow.css';
 import { Icon } from './icons';
-import { Status } from './ui';
+import { Empty, Status } from './ui';
+import { calm } from '../move';
 
 const TITLES: Record<ReplayKind, string> = {
   rear_end: 'Hit from behind', side_road: 'Out of the side road', reversing: 'Driving backwards', roll_back: 'Rolled down the hill', scrape: 'Too close to a parked car', narrow: 'Two cars in a narrow lane',
   front: 'Into a parked car', lane_change: 'Changing lane', roundabout: 'On the roundabout', u_turn: 'A U-turn in front of the car', falling_load: 'The load came off',
 };
 const LAMPS = { red: '#ff5a4a', amber: '#ffc14a', green: '#5fd08a' };
-const calm = () => !!window.matchMedia?.('(prefers-reduced-motion:reduce)').matches;
 
 export function Vehicle({ shape, tone, pose: [x, y, angle], paint = tone === 'ours' ? '#a8e6d3' : '#ff9a5c' }: { shape: Shape; tone: 'ours' | 'theirs'; pose: [number, number, number]; paint?: string }) {
   const [l, w] = SIZE[shape], box = { x: -l / 2, y: -w / 2, height: w };
@@ -111,5 +111,5 @@ export function ReplayPanel({ caseId, papers, onSource }: { caseId: string; pape
   const { data, error, reload } = useLoad(useCallback(async () => ({ replay: await api.replay(caseId) }), [caseId, papers]));
   if (!data) return <Status error={error} retry={reload} />;
   return data.replay ? <ReplayView key={JSON.stringify(data.replay)} replay={data.replay} onSource={onSource} />
-    : <section className="panel"><h2>No drawing yet</h2><p className="muted">The app only draws an accident when the papers clearly say how it happened and who caused it. A police report or a witness statement helps the most.</p></section>;
+    : <section className="panel"><Empty heading title="No drawing yet" mood="thinking"><p>The app only draws an accident when the papers clearly say how it happened and who caused it. A police report or a witness statement helps the most.</p></Empty></section>;
 }

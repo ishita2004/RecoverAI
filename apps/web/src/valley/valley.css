@@ -1,0 +1,67 @@
+/* The home page: a drive through a bright valley in the colours of the website. The world is painted in src/valley, and src/engine/film.ts moves it with the scroll.
+   --u is one unit: 1px on a screen of 1280 x 680, and more on a bigger one, so the text and the picture always fit together. */
+main.lv{max-width:none;margin:0;padding:0;overflow-x:clip;--u:clamp(.78px,min(100vw/1280,100vh/680),1.75px);--side:5vw;--out:cubic-bezier(.16,.84,.24,1);--spring:cubic-bezier(.2,1.5,.4,1)}
+.lv h1,.lv h2,.lv h3{font-weight:620;letter-spacing:-.05em;margin:0;text-wrap:balance}.lv ol{list-style:none;margin:0;padding:0}
+.lv-view{position:fixed;inset:0;z-index:0;overflow:hidden;background:linear-gradient(#fff0 55%,#d9eee4 85%),var(--glow)}.lv-view canvas{position:absolute;top:0;height:100%;opacity:0;transition:opacity .6s}.lv-view.ready canvas{opacity:1}
+.lv-part{position:relative;z-index:1;height:150vh;pointer-events:none}.lv-part button{pointer-events:auto}.lv-part:not(.in) button{visibility:hidden;transition:visibility 0s .3s}
+.lv-text{position:fixed;inset:0;z-index:1;box-sizing:border-box;height:100vh;padding:calc(66*var(--u)) var(--side) calc(58*var(--u));display:flex;flex-direction:column;justify-content:center;align-items:flex-start}
+.lv-text p,.lv-stop dd{text-wrap:pretty}.lv-text>*{opacity:0;transform:translateY(calc(22*var(--u)));transition:opacity .24s,transform 0s .3s}.lv-part.in .lv-text>*{opacity:1;transform:none;transition:opacity .6s var(--w,0s),transform .9s var(--w,0s) var(--out)}
+.lv-btn{padding:calc(13*var(--u)) calc(25*var(--u));font-size:calc(17*var(--u))}.lv-btn:not(.main){background:#ffffffd9;border-color:transparent}.lv-btn:not(.main):hover:not(:disabled){background:#fff}
+
+/* The accident. The first line lands together with the truck. */
+.with-guide .lv{padding-bottom:0}.lv-hero{height:145vh}.lv-hero .lv-text{justify-content:flex-start;padding-top:max(76px,calc(76*var(--u)));padding-bottom:calc(14*var(--u))}
+.lv-hero h1{font-size:calc(108*var(--u));line-height:.94;font-weight:650}.lv-hero h1 span{display:block;overflow:hidden;padding:.05em .1em .14em 0;margin:-.05em 0 -.14em}.lv-hero h1 i{display:block;font-style:normal;transform:translateY(118%)}
+.lv-hero .lv-lead{margin:calc(15*var(--u)) 0 calc(17*var(--u));max-width:41em;font-size:calc(17.5*var(--u));line-height:1.44;font-weight:480;color:#13211de6;text-wrap:pretty}
+.hit .lv-hero h1 i{transform:none;transition:transform .55s cubic-bezier(.1,.9,.2,1)}.hit .lv-hero h1 span+span i{transition:transform .8s .6s var(--out)}
+.lv:not(.hit) .lv-hero .lv-text>:not(h1){opacity:0;transform:translateY(20px)}.hit .lv-hero.in .lv-lead{transition:opacity .8s 1.1s,transform .9s 1.1s var(--out)}.hit .lv-hero.in .btns{transition:opacity .8s 1.35s,transform .9s 1.35s var(--out)}
+.lv-hero .btns{display:flex;flex-wrap:wrap;gap:10px}.lv-hero .movement{margin:auto 0 0;padding:6px 14px;border-radius:99px;background:#ffffffd9;font-size:13px;pointer-events:auto}
+
+/* The problem, and the six agents seen from above */
+.lv-problem .lv-text{align-items:flex-end}.lv-problem .lv-text>*{width:calc(536*var(--u))}.lv-problem h2,.lv-meet h2{font-size:calc(76*var(--u));line-height:.98}
+.lv-problem p{margin:calc(20*var(--u)) 0 0;font-size:calc(28*var(--u));line-height:1.3;letter-spacing:-.025em;font-weight:550}.lv-problem span{opacity:.14;transition:opacity .3s}.lv-problem.in span{opacity:1;transition:opacity .5s calc(.25s + var(--i)*36ms)}
+.lv-meet h2{font-size:calc(92*var(--u));max-width:5.4em}.lv-meet p{--w:.1s;margin:calc(20*var(--u)) 0 0;max-width:24em;font-size:calc(19*var(--u));line-height:1.48;font-weight:480;color:#13211dd1}
+.lv-chip{display:grid;place-items:center;flex:none;width:calc(56*var(--u));height:calc(56*var(--u));border-radius:calc(18*var(--u));background:var(--base);color:var(--ink);letter-spacing:0}.lv-chip svg{width:46%;height:46%}
+.lv-six{--w:.2s;position:relative;display:grid;grid-template-columns:repeat(6,1fr);width:calc(500*var(--u));margin:calc(30*var(--u)) 0 0 calc(-13*var(--u))}.lv-six::before{content:"";position:absolute;left:8%;right:8%;top:calc(27*var(--u));height:3px;border-radius:2px;background:#13211d2b}
+.lv-six button{position:relative;display:grid;justify-items:center;gap:calc(8*var(--u));padding:0;border:0;background:none;font-size:calc(15.5*var(--u));font-weight:600;cursor:pointer}.lv-six .lv-chip{box-shadow:0 0 0 calc(5*var(--u)) #f6f8f4;transition:transform .3s var(--spring)}.lv-six button:hover .lv-chip{transform:translateY(-4px) rotate(-4deg)}
+.lv-names{position:fixed;inset:0;z-index:2;pointer-events:none}.lv-names button{position:absolute;left:0;top:0;visibility:hidden;opacity:0;pointer-events:auto;display:flex;align-items:center;gap:7px;border:0;border-radius:99px;background:#fff;padding:calc(6*var(--u)) calc(13*var(--u)) calc(6*var(--u)) calc(10*var(--u));font-size:calc(15*var(--u));line-height:1;font-weight:620;letter-spacing:-.01em;color:var(--ink);box-shadow:0 5px 16px #13211d24;cursor:pointer;will-change:transform}.lv-names button::before{content:"";width:calc(11*var(--u));height:calc(11*var(--u));border-radius:50%;background:var(--base)}.lv-names button:hover{background:var(--base)}
+
+/* The six agents */
+.lv-stop:nth-child(even) .lv-text{align-items:flex-end}.lv-stop .lv-text>*{width:calc(492*var(--u))}
+.lv-stop h3{display:flex;align-items:center;gap:calc(16*var(--u));font-size:calc(78*var(--u));line-height:1;font-weight:640}.lv-stop h3 .lv-chip{box-shadow:0 0 0 calc(5*var(--u)) #ffffffb3}
+.lv-stop:not(.in) .lv-chip{transform:scale(.4) rotate(-30deg)}.lv-stop.in .lv-chip{transition:transform .8s .1s var(--spring)}
+.lv-asks{--w:.1s;margin:calc(10*var(--u)) 0 calc(5*var(--u));font-size:calc(24*var(--u));line-height:1.22;font-weight:620;letter-spacing:-.025em}.lv-says{--w:.18s;margin:0 0 calc(13*var(--u));font-size:calc(17*var(--u));line-height:1.44;font-weight:480;color:#13211dd9}
+.lv-stop dl{--w:.3s;box-sizing:border-box;margin:0;background:#ffffffe8;border-radius:calc(22*var(--u));padding:calc(4*var(--u)) calc(20*var(--u));box-shadow:0 calc(16*var(--u)) calc(44*var(--u)) #13211d1a}.lv-stop dl div{display:grid;grid-template-columns:calc(80*var(--u)) minmax(0,1fr);gap:0 calc(14*var(--u));padding:calc(9.5*var(--u)) 0}.lv-stop dl div+div{border-top:1px solid var(--line)}
+.lv-stop dt{font-size:calc(15*var(--u));line-height:1.42;color:var(--muted)}.lv-stop dd{margin:0;font-size:calc(16*var(--u));line-height:1.36;font-weight:560}
+.lv-stop dl div{opacity:0;transform:translateX(calc(-14*var(--u)))}.lv-stop.in dl div{opacity:1;transform:none;transition:opacity .5s .5s,transform .6s .5s var(--out)}.lv-stop.in dl div:nth-child(2){transition-delay:.95s}.lv-stop.in dl div:nth-child(3){transition-delay:1.4s}
+.lv-why{--w:1.85s;margin:calc(13*var(--u)) 0 0;font-size:calc(17*var(--u));line-height:1.38;font-weight:560}.lv-why b{display:block;font-size:calc(14*var(--u));font-weight:650;color:var(--now)}
+.lv-route{position:fixed;left:50%;bottom:calc(9*var(--u));z-index:2;box-sizing:border-box;width:auto;margin:0;padding:calc(4*var(--u));display:flex;gap:2px;overflow:visible;border-radius:99px;background:#ffffffe6;box-shadow:0 8px 28px #13211d29;opacity:0;visibility:hidden;transform:translate(-50%,130%);transition:opacity .4s,transform .6s var(--out),visibility 0s .5s}.lv-route.on{opacity:1;visibility:visible;transform:translate(-50%,0);transition:opacity .5s,transform .7s var(--out)}
+.lv-route button{display:flex;align-items:center;gap:calc(7*var(--u));padding:calc(7*var(--u)) calc(14*var(--u)) calc(7*var(--u)) calc(11*var(--u));border-radius:99px;background:none;font-size:calc(14.5*var(--u));line-height:1.15;font-weight:570;color:var(--muted);cursor:pointer;transition:background .3s,color .3s}.lv-route button::before{content:"";width:calc(10*var(--u));height:calc(10*var(--u));border-radius:50%;background:#dbe4df;transition:background .4s,transform .5s var(--spring)}
+.lv-route button:hover{background:var(--accent-soft);color:var(--ink)}.lv-route .done{color:var(--ink)}.lv-route .done::before{background:var(--base)}.lv-route [aria-current]{background:var(--ink);color:#fff}.lv-route [aria-current]:hover{background:var(--ink);color:#fff}.lv-route [aria-current]::before{transform:scale(1.25)}
+
+/* The three rules, in the tunnel */
+.lv-trust{color:#fff}.lv-trust h2{font-size:calc(23*var(--u));letter-spacing:-.025em;margin-bottom:calc(8*var(--u))}.lv-trust li{padding:calc(9*var(--u)) 0}
+.lv-trust b{display:block;width:max-content;font-size:calc(82*var(--u));line-height:1.04;font-weight:640;letter-spacing:-.055em;padding:0 .08em .08em 0;background:linear-gradient(90deg,#c4efdf,#f8e08a 17%,#ff9a5c 33%,#ffffff1f 34%) no-repeat 100% 0/300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent}.lv-trust p{margin:0;max-width:33em;font-size:calc(17*var(--u));line-height:1.42;color:#dbe6e0;opacity:0;transform:translateY(14px)}
+.lv-trust.in b{background-position:0 0;transition:background-position 1.5s var(--w,.1s) cubic-bezier(.3,.7,.2,1)}.lv-trust.in p{opacity:1;transform:none;transition:opacity .7s calc(var(--w,.1s) + .35s),transform .8s calc(var(--w,.1s) + .35s) var(--out)}.lv-trust.in li:nth-child(2){--w:.6s}.lv-trust.in li:nth-child(3){--w:1.1s}
+
+/* Old claims, and the way home */
+.lv-missed .lv-text{align-items:flex-end}.lv-missed .lv-text>*{width:calc(512*var(--u))}.lv-missed .lv-text>.btn{width:auto;margin-right:auto;margin-left:calc(100% - 512*var(--u))}.lv-missed h2{font-size:calc(66*var(--u));line-height:.98}.lv-missed p{margin:calc(15*var(--u)) 0 0;font-size:calc(18*var(--u));line-height:1.46;font-weight:480;color:#13211dd9}.lv-missed .btn{margin-top:calc(20*var(--u))}.lv-missed .lv-note{font-size:calc(14.5*var(--u));color:var(--muted)}
+.lv-end .lv-text{align-items:center;justify-content:flex-start;text-align:center;padding-top:max(74px,calc(74*var(--u)))}.lv-end h2{font-size:calc(112*var(--u));line-height:.95;font-weight:660}.lv-end p{--w:.1s;margin:calc(10*var(--u)) 0 calc(16*var(--u));font-size:calc(20*var(--u));line-height:1.4;font-weight:540}.lv-end .btn{--w:.2s}
+.lv~.mock{position:relative;z-index:3;padding-block:12px;background:var(--bg)}
+
+/* The menu lies on the picture. In the tunnel it is white. */
+.top.guest{top:0}.guest .btn{margin-left:auto}.login .brand a,.guest .brand{color:inherit;text-decoration:none}
+:is([data-sky=bright],[data-sky=dark]) .top{position:fixed;left:0;right:0;top:0;background:none;color:var(--ink);transition:color .4s}:is([data-sky=bright],[data-sky=dark]) .top-in{max-width:none;padding-inline:5vw}
+[data-sky=bright] .top{--muted:#2c463e;--edge:#13211d4d;--accent-soft:#ffffff80}
+[data-sky=dark] .top{--ink:#fff;--muted:#c3d5cd;--edge:#ffffff52;--accent-soft:#ffffff24;--accent:#fff;--on-accent:#13211d}[data-sky=dark] .top .btn.main:hover{background:var(--sun)}[data-sky=dark] .top nav button[aria-current=page]{background:#ffffff2b;color:#fff}
+[data-sky=dark] :is(.bell-list,.bell-popups){--ink:#13211d;--muted:#55645f;--edge:#b9c5bf;--accent-soft:#e3ebe6;--accent:#13211d;--on-accent:#fff;color:var(--ink)}
+
+/* A narrow window: the picture is above, and the text is below. */
+@media(max-width:899px){
+main.lv{--u:1px;--side:20px}.lv-text{padding:62px 20px 26px}.lv-part .lv-text>:not(.btn){width:100%}:is(.lv-problem,.lv-meet,.lv-stop,.lv-trust,.lv-missed) .lv-text{justify-content:flex-end;align-items:stretch}.lv-stop .lv-text{padding-bottom:62px}
+.lv-hero .lv-text{padding-top:84px}.top:has(nav)~.lv .lv-hero .lv-text{padding-top:124px}.lv-hero h1{font-size:min(12.4vw,84px)}.lv-hero .movement{margin-top:16px}.lv-problem h2{font-size:42px}.lv-problem p{font-size:21px;margin-top:10px}.lv-meet h2{font-size:52px}.lv-meet p{font-size:17px;margin-top:12px}.lv-six{width:100%;margin:20px 0 0}.lv-six button{font-size:13px}.lv-six .lv-chip{width:44px;height:44px;border-radius:14px}.lv-six::before{top:21px}
+.lv-stop h3{font-size:50px;gap:12px}.lv-stop h3 .lv-chip{width:44px;height:44px;border-radius:14px}.lv-asks{font-size:20px;margin:6px 0 3px}.lv-says{font-size:15.5px;margin-bottom:9px}.lv-stop dl{border-radius:18px;padding:2px 14px}.lv-stop dl div{grid-template-columns:70px minmax(0,1fr);gap:0 10px;padding:7px 0}.lv-stop dt{font-size:13.5px}.lv-stop dd{font-size:14.5px}.lv-why{font-size:15px;margin-top:9px}
+.lv-names button{padding:5px 10px 5px 8px;gap:5px;font-size:12.5px}.lv-names button::before{width:9px;height:9px}.lv-route{gap:0}.lv-route button{padding:8px;gap:4px;font-size:12.5px;letter-spacing:-.01em}.lv-route button::before{width:7px;height:7px}.lv-trust h2{font-size:19px;margin-bottom:4px}.lv-trust li{padding:7px 0}.lv-trust b{font-size:min(12.6vw,72px)}.lv-trust p{font-size:15.5px}.lv-missed h2{font-size:38px}.lv-missed p{font-size:16px;margin-top:10px}.lv-missed .lv-text>.btn{margin-left:0;align-self:flex-start}.lv-end h2{font-size:min(15vw,80px)}.lv-end p{font-size:17px}
+:is([data-sky=bright],[data-sky=dark]) .top{position:absolute}}
+/* Without movement every part simply stands there, and the text scrolls as on any page. */
+.lv.still .lv-text{position:sticky;top:0}.lv.still .lv-part button{visibility:visible}.lv.still .lv-trust b{background-position:0 0}
+.lv.still :is(.lv-text>*,.lv-stop dl div,.lv-chip,.lv-hero h1 i,.lv-problem span,.lv-trust b,.lv-trust p){opacity:1;transform:none;transition:none!important}

@@ -7,7 +7,7 @@ import { useLoad } from '../hooks';
 import { useMay } from '../roles';
 import { EditPaper } from './EditPaper';
 import { Icon } from './icons';
-import { Status } from './ui';
+import { Empty, Status } from './ui';
 
 /** Opens a paper in its own browser tab. `rel="opener"` lets the new tab keep the sign-in; it only ever opens this website. */
 export function NewTab({ caseId, paper, page = 1, quote = '', label, className = 'btn', children }: { caseId: string; paper: string; page?: number; quote?: string; label?: string; className?: string; children: ReactNode }) {
@@ -21,7 +21,7 @@ export const removedText = (r: RemovedPaper) => `${r.new_id ? `${r.new_id} repla
 function Files({ caseId, files, onEdit }: { caseId: string; files: PaperFile[]; onEdit?: (text: string) => void }) {
   const [editing, setEditing] = useState<string | null>(null);
   return <><h2 className="files-title">All files on this case <span className="muted">{files.length}</span></h2>
-    {files.length === 0 && <p className="muted">No file has been added yet.</p>}
+    {files.length === 0 && <Empty title="No file has been added yet." />}
     <ul>{files.map((f) => <li key={f.id}><span className="paper-icon"><Icon name={f.type === 'letter' ? 'negotiation' : 'file'} /></span>
       <div><h3>{words(f.type)} <span className="id muted">{f.id}</span></h3><p className="muted">{addedText(f)}</p></div>
       <div className="paper-do"><NewTab caseId={caseId} paper={f.id} label={`Open ${words(f.type).toLowerCase()} ${f.id}`}>Open</NewTab>

@@ -1,10 +1,10 @@
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
 import { api } from '../api/client';
 import type { Case, CaseScore, CourtState, DecisionType, PortfolioMetrics, Proposal, Role } from '../api/types';
+import { CountUp } from '../components/CountUp';
 import { LevelTag } from '../components/Insights';
 import { Icon, type IconName } from '../components/icons';
-import { Ring, Status, Steps, Table } from '../components/ui';
-import { Rover } from '../components/Rover';
+import { Empty, Ring, Status, Steps, Table } from '../components/ui';
 import { DECISIONS, day, daysLeft, inr, stepName } from '../format';
 import { go, useLoad } from '../hooks';
 import { useMay } from '../roles';
@@ -40,7 +40,7 @@ function Next({ row, role }: { row: Row; role?: Role }) {
       <h2 className="big">{DECISIONS[decisionOf(row, role)!]}<span>{name ?? `Claim ${c.claim_id}`}</span></h2>
       <a className="btn main" href={`#/cases/${c.id}`}>Open case <Icon name="arrow" size={18} /></a></div>
     <dl className="next-facts">
-      {c.recoverable_minor !== null && <div className="wide"><dt>We can ask for</dt><dd>{inr(c.recoverable_minor)}</dd></div>}
+      {c.recoverable_minor !== null && <div className="wide"><dt>We can ask for</dt><dd><CountUp minor={c.recoverable_minor} /></dd></div>}
       <div><dt>Time limit</dt><dd>{days !== null && days <= 90 ? daysLeft(days) : c.limitation_date ? day(c.limitation_date) : 'Not known, so urgent'}</dd></div>
       {score?.level && <div><dt>Confidence</dt><dd>{score.score} of 100</dd></div>}</dl>
   </section>;
@@ -85,7 +85,7 @@ export function Queue() {
       <button key={g} aria-pressed={show === g} aria-label={groups[g][0]} onClick={() => setShow(g)}>{groups[g][0]} <span>{groups[g][1].length}</span></button>)}
       <label className="search"><Icon name="search" size={18} /><span className="hidden">Search the cases</span><input type="search" value={search} placeholder="Case, claim or name" onChange={(e) => setSearch(e.target.value)} /></label></div>
     <div className="panel cases"><Table head={['Case', 'Step', 'Waiting for', ...(scored ? ['Confidence'] : []), 'Time limit', '#Recoverable', '#Expected net']}>
-      {shown.map((r) => ({ ...r, asks: decisionOf(r, me?.role) })).map(({ c, name, asks, score, days }) => <tr key={c.id} onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) go(`cases/${c.id}`); }}>
+      {shown.map((r) => ({ ...r, asks: decisionOf(r, me?.role) })).map(({ c, name, asks, score, days }, i) => <tr key={c.id} style={{ '--i': Math.min(i, 12) } as CSSProperties} onClick={(e) => { if (!(e.target as HTMLElement).closest('a')) go(`cases/${c.id}`); }}>
         <td><a className="case-link" href={`#/cases/${c.id}`} aria-label={c.id}><b>{name ?? 'Other side not known yet'}</b><span className="id">{c.id}</span></a></td>
         <td><span className="step">{stepName(c.stage)}<Steps stage={c.stage} /></span></td>
         <td>{asks ? <span className="tag wait">{DECISIONS[asks]}</span> : <span className="muted">{isOver(c) ? 'Finished' : 'No decision yet'}</span>}
@@ -94,5 +94,5 @@ export function Queue() {
         <td>{c.limitation_date ? <>{day(c.limitation_date)}{days !== null && days <= 90 && !isOver(c) && <span className="soon">{daysLeft(days)}</span>}</> : <span className="tag bad">Not known</span>}</td>
         <td className="num strong">{c.recoverable_minor === null ? <span className="muted">{isOver(c) ? 'Finished' : 'Not valued yet'}</span> : inr(c.recoverable_minor)}</td>
         <td className="num">{c.expected_net_minor === null ? <span className="muted">{isOver(c) ? 'Finished' : 'Not valued yet'}</span> : inr(c.expected_net_minor)}</td></tr>)}
-    </Table>{shown.length === 0 && !text && !rows.length && <Rover size={84} />}{shown.length === 0 && <p className="muted empty">{text ? `No case matches “${search.trim()}”.` : rows.length ? 'No cases to show.' : may('new_claim') ? 'There are no cases yet. Add one with New claim.' : 'There are no cases yet.'}</p>}</div></>;
+    </Table>{shown.length === 0 && <Empty big mood={text ? 'sorry' : 'happy'} title={text ? `No case matches “${search.trim()}”.` : rows.length ? 'No cases to show.' : 'There are no cases yet.'}>{text ? <p>Try the case number, the claim number or a name.</p> : !rows.length && may('new_claim') && <p>Add one with New claim.</p>}</Empty>}</div></>;
 }

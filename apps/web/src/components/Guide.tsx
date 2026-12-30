@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { go } from '../hooks';
 import '../wow.css';
+import { calm } from '../move';
 
 interface Stop { title: string; path: string; look?: string; say: string; act?: string }
 /** The tour, in the order of the talk. No amounts here, because the cases can change during a demo. */
@@ -37,7 +38,7 @@ export function Guide({ at, show }: { at: number; show: (n: number | null) => vo
     const t = setInterval(() => {
       const part = document.querySelector(stop.look!);
       if (part || ++tries > 40) clearInterval(t);
-      part?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+      part?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
     }, 200);
     return () => clearInterval(t);
   }, [stop]);

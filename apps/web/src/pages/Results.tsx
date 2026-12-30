@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { api, usingMock } from '../api/client';
 import type { PortfolioMetrics } from '../api/types';
 import { Bars, Dots, Meter, TableView, Tip } from '../components/charts';
-import { Status } from '../components/ui';
+import { Empty, Status } from '../components/ui';
 import { DECISIONS, day, inr, stepName, words } from '../format';
 import { useLoad } from '../hooks';
 
@@ -60,7 +60,7 @@ function Deadlines({ rows }: { rows: Row<'deadlines'>[] }) {
     return days === 0 ? ['ch-overdue', 'Today', 'This is the last day.'] : ['', plural(days, 'day'), 'Left to act.'];
   };
   return <section className="panel"><h2>Nearest time limits</h2>
-    {rows.length === 0 ? <p className="muted">No open case has a time limit to show.</p> : <>
+    {rows.length === 0 ? <Empty title="No open case has a time limit to show." /> : <>
       <p className="muted small">Select a case to open it. A longer bar means more time left.</p>
       <ul className="ch-due">{rows.map((d) => { const [kind, big, small] = about(d); return <li key={d.case_id}><a href={`#/cases/${encodeURIComponent(d.case_id)}`} className={kind}>
         <span className="ch-days"><b>{big}</b> {small}</span>
@@ -73,7 +73,7 @@ function Deadlines({ rows }: { rows: Row<'deadlines'>[] }) {
 
 function Waiting({ rows }: { rows: Row<'waiting'>[] }) {
   return <section className="panel"><h2>Decisions waiting for a person</h2>
-    {rows.length === 0 ? <p className="muted">Nothing is waiting for a decision.</p> : <>
+    {rows.length === 0 ? <Empty title="Nothing is waiting for a decision." /> : <>
       <ul className="ch-wait">{rows.map((w) => <li key={w.decision_type}><b>{w.count}</b><span>{DECISIONS[w.decision_type] ?? words(w.decision_type)}<Dots count={w.count} /></span></li>)}</ul>
       <a className="link" href="#/">Open the case queue</a>
       <TableView head={['Decision', '#Waiting']} rows={rows.map((w) => [DECISIONS[w.decision_type] ?? words(w.decision_type), w.count])} /></>}

@@ -1,0 +1,91 @@
+/* The landing page: one street from the accident to the money. The street is drawn in src/street, and drive.ts moves the car with the scroll.
+   --u is one unit: 1px on a screen of 1280 x 680, and a little more on a bigger one. */
+main.lp{position:relative;max-width:none;margin:0;padding:0 10px 10px;overflow:clip;--side:max(22px,calc((100% - calc(1192*var(--u)))/2));--out:cubic-bezier(.16,.84,.24,1);--spring:cubic-bezier(.2,1.5,.4,1)}
+.lp h1,.lp h2,.lp h3{font-weight:600;letter-spacing:-.05em;margin:0;text-wrap:balance}.lp ol{list-style:none;margin:0;padding:0}
+.lp-btn{padding:14px 26px;font-size:17px}.lp-btn:not(.main){background:#ffffffbf;border-color:transparent}.lp-btn:not(.main):hover:not(:disabled){background:var(--white)}
+.lp-ground,.lp-lines,.lp-car,.lp-truck{position:absolute;left:0;top:0;pointer-events:none}.lp-ground{z-index:1}.lp-lines{z-index:2;will-change:transform}.lp-hero>*,.lp-intro>*,.lp-text,.lp-dark>*,.lp-missed>*,.lp-end>*{position:relative;z-index:5}
+
+/* The accident */
+.lp-hero{background:var(--glow);border-radius:34px;min-height:max(calc(596*var(--u)),calc(100svh - 78px));padding:clamp(26px,5.4vh,72px) var(--side) calc(196*var(--u));display:flex;flex-direction:column;gap:clamp(16px,3.2vh,40px)}
+.lp-hero h1{font-size:clamp(46px,min(9.6vw,17.4vh),176px);line-height:.94;font-weight:640}.lp-hero h1 span{display:block;overflow:hidden;padding:.04em .1em .14em 0;margin:-.04em 0 -.14em}.lp-hero h1 i{display:block;font-style:normal}
+.lp-lead{display:flex;flex-wrap:wrap;gap:16px calc(28*var(--u));align-items:center}.lp-lead p{margin:0;text-wrap:pretty;max-width:27.5em;font-size:calc(17*var(--u));line-height:1.46;color:#13211ddb}
+.lp:not(.hit) h1 i{transform:translateY(118%)}.hit .lp-hero h1 i{transition:transform .6s cubic-bezier(.1,.9,.2,1)}.hit .lp-hero h1 span+span i{transition:transform .8s .55s var(--out)}
+.lp:not(.hit) .lp-lead{opacity:0;transform:translateY(18px)}.hit .lp-lead{transition:opacity .8s 1s,transform .9s 1s var(--out)}
+.lp:not(.hit) .lp-star{transform:scale(0)}.hit .lp-star{transition:transform .4s var(--spring)}
+.lp:not(.ready) .lp-line{opacity:0}.ready .lp-line{transition:opacity .25s}.lp:not(.ready) .lp-red{transform:scale(0)}.ready .lp-red{transition:transform .5s var(--spring)}.lp-red .r{fill:#ff5a4a}.lp-red .g{fill:#ffffff2b}
+
+/* Our car and the money that is missing */
+.lp-car,.lp-truck{width:calc(400*var(--u));height:calc(400*var(--u));margin:calc(-200*var(--u)) 0 0 calc(-200*var(--u));overflow:visible;will-change:transform}.lp-truck{z-index:4}.lp-car{z-index:3;--got:0}.blink{opacity:0}.hit .wait .blink{animation:lp-blink 1s .5s steps(1) infinite}
+@keyframes lp-blink{0%{opacity:1}50%{opacity:0}}
+.beam{opacity:.75;transition:opacity .5s}.dark .beam{opacity:1}
+.token .ring{fill:none;stroke:#1f7a69;stroke-width:5;stroke-dasharray:var(--got) 6;transition:stroke-dasharray .8s 1.9s var(--out)}.token .real{transform:scale(0);transition:transform .7s 2.3s var(--spring)}.full .token .real{transform:none}.full .token .ring{stroke:#fff}
+.lp:not(.hit) .token{opacity:0}.hit .token{animation:lp-owe 1.15s .55s cubic-bezier(.4,0,.3,1) backwards}
+@keyframes lp-owe{0%{opacity:0;transform:translate(150px,-10px) scale(.4)}18%{opacity:1;transform:translate(138px,-78px) scale(1.7)}62%{transform:translate(38px,-104px) scale(1.8)}}
+
+/* The problem, and the six agents */
+.lp-intro{display:flex;align-items:center;min-height:calc(640*var(--u))}.lp-intro>div{margin-left:calc(50% - 75*var(--u));width:calc(540*var(--u))}.lp-intro h2{font-size:calc(72*var(--u));line-height:1}.lp-intro p{margin:calc(20*var(--u)) 0 0;max-width:27em;font-size:calc(20*var(--u));line-height:1.5;color:var(--muted)}
+.lp .lp-problem p{max-width:none;font-size:calc(29*var(--u));line-height:1.3;letter-spacing:-.025em;font-weight:550;color:var(--ink)}.lp-problem span{opacity:.16;transition:opacity .4s}.lp-problem .lit{opacity:1}
+.lp-meet{min-height:calc(560*var(--u))}.lp-six{position:relative;display:grid;grid-template-columns:repeat(6,1fr);margin:calc(38*var(--u)) 0 0 calc(-14*var(--u))}.lp-six::before{content:"";position:absolute;left:8%;right:8%;top:calc(28*var(--u));height:3px;border-radius:2px;background:var(--edge);transform-origin:0 0}
+.lp-six button{position:relative;display:grid;justify-items:center;gap:calc(9*var(--u));padding:0;border:0;background:none;font-size:calc(16*var(--u));font-weight:600}.lp-six button span{display:grid;place-items:center;width:calc(58*var(--u));height:calc(58*var(--u));border-radius:calc(19*var(--u));background:var(--base);box-shadow:0 0 0 6px var(--bg);transition:transform .3s var(--spring)}.lp-six button:hover span{transform:translateY(-4px) rotate(-4deg)}
+
+/* One agent: the picture in the bend of the street, and the text on the other side */
+.lp-stop{position:relative;display:flex;align-items:center;min-height:calc(860*var(--u))}.lp-stop::before{content:"";position:absolute;z-index:0;left:calc(50% - 332*var(--u));top:50%;width:calc(980*var(--u));height:calc(980*var(--u));margin:calc(-490*var(--u)) 0 0 calc(-490*var(--u));background:radial-gradient(closest-side,var(--base),#fff0);opacity:.3;pointer-events:none}
+.lp-text{margin-left:calc(50% - 75*var(--u));width:calc(530*var(--u))}.lp-stop:nth-child(even) .lp-text{margin-left:calc(50% - 455*var(--u))}.lp-stop:nth-child(even) .lp-disc,.lp-stop:nth-child(even)::before{left:calc(50% + 332*var(--u))}
+.lp-disc{position:absolute;z-index:2;left:calc(50% - 332*var(--u));top:50%;width:calc(320*var(--u));height:calc(320*var(--u));margin:calc(-160*var(--u)) 0 0 calc(-160*var(--u));border-radius:50%;background:radial-gradient(85% 85% at 16% 10%,var(--light),#fff0 75%),radial-gradient(80% 80% at 94% 98%,var(--corner),#fff0 75%),var(--base);box-shadow:0 0 0 calc(7*var(--u)) #ffffffc9,0 calc(20*var(--u)) calc(50*var(--u)) #13211d14}.lp-disc svg{display:block;width:100%;height:100%;overflow:visible;will-change:transform}
+.lp-stop:not(.in) .lp-disc{transform:scale(.84)}.lp-stop.in .lp-disc{transition:transform .9s var(--spring)}.lp-ring{fill:none;stroke:var(--them);stroke-width:7;stroke-linecap:round}
+.lp-stop h3{display:flex;align-items:center;gap:calc(18*var(--u));font-size:calc(82*var(--u));line-height:1}.lp-chip{display:grid;place-items:center;width:calc(58*var(--u));height:calc(58*var(--u));border-radius:calc(19*var(--u));background:var(--base);letter-spacing:0}
+.lp-asks{margin:calc(12*var(--u)) 0 calc(5*var(--u));font-size:calc(25*var(--u));line-height:1.25;font-weight:600;letter-spacing:-.025em}.lp-says{margin:0 0 calc(16*var(--u));font-size:calc(18.5*var(--u));line-height:1.46;color:var(--muted)}
+.lp-facts{margin:0;background:var(--panel);border-radius:calc(24*var(--u));padding:calc(6*var(--u)) calc(24*var(--u));box-shadow:0 calc(18*var(--u)) calc(50*var(--u)) #13211d17}.lp-facts div{display:grid;grid-template-columns:calc(92*var(--u)) minmax(0,1fr);gap:4px calc(16*var(--u));padding:calc(12*var(--u)) 0}.lp-facts div+div{border-top:1px solid var(--line)}.lp-facts dt{font-size:calc(16*var(--u));color:var(--muted);line-height:1.45}.lp-facts dd{margin:0;font-size:calc(17*var(--u));line-height:1.4;font-weight:550}
+.lp-why{margin:calc(15*var(--u)) 0 0;font-size:calc(18.5*var(--u));line-height:1.42;font-weight:550}.lp-why b{display:block;font-size:calc(14*var(--u));font-weight:650;color:var(--now)}
+.lp-stop:not(.in) :is(h3,.lp-asks,.lp-says,.lp-facts,.lp-why){opacity:0;transform:translateY(calc(26*var(--u)))}.lp-stop:not(.in) .lp-chip{transform:scale(.4) rotate(-30deg)}.lp-stop:not(.in) .lp-facts div{opacity:0;transform:translateX(calc(-14*var(--u)))}
+.lp-stop.in :is(h3,.lp-asks,.lp-says,.lp-facts,.lp-why){transition:opacity .6s var(--w,0s),transform .9s var(--w,0s) var(--out)}.lp-stop .lp-asks{--w:.12s}.lp-stop .lp-says{--w:.2s}.lp-stop .lp-facts{--w:.32s}.lp-stop .lp-why{--w:1.1s}.lp-stop.in .lp-chip{transition:transform .8s .1s var(--spring)}
+.lp-stop.in .lp-facts div{transition:opacity .5s,transform .6s var(--out);transition-delay:.55s}.lp-stop.in .lp-facts div:nth-child(2){transition-delay:.75s}.lp-stop.in .lp-facts div:nth-child(3){transition-delay:.95s}
+:is(.lp-signal,.lp-green) .r{fill:#ff5a4a}:is(.lp-signal,.lp-green) .g{fill:#ffffff2b}:is(.lp-signal,.lp-green) circle{transition:fill .3s 2.4s}.lp-signal.go .r{fill:#ffffff2b}.lp-signal.go .g{fill:#5fd08a}
+
+/* Each agent does its work when the car arrives. Without the class "in" a picture shows the moment before the work. */
+.lp-disc :is(.w-mark,.w-big,.w-split){transform-box:fill-box;transform-origin:0 50%}.lp-disc .w-split{transform-origin:100% 50%}
+.lp-disc :is(.draw,.w-line,.lp-ring){stroke-dasharray:1 2}.lp-disc .w-wait{stroke-dasharray:7.5 5.7}.w-beam{transform:rotate(12deg)}.w-pan{transform:rotate(-12deg)}
+.lp-stop:not(.in) :is(.draw,.w-line,.lp-ring){stroke-dashoffset:1.05}.lp-stop.in :is(.draw,.w-line){transition:stroke-dashoffset .5s 1.9s cubic-bezier(.5,0,.3,1)}.lp-stop.in .lp-ring{transition:stroke-dashoffset 2.3s .2s cubic-bezier(.45,.1,.35,1)}
+.lp-stop:not(.in) .w-left{transform:translate(48px,6px) rotate(14deg)}.lp-stop:not(.in) .w-right{transform:translate(-50px,14px) rotate(-12deg)}.lp-stop.in :is(.w-left,.w-right){transition:transform 1s .25s var(--spring)}
+.lp-stop:not(.in) .w-lens{transform:translate(-70px,-104px)}.lp-stop.in .w-lens{animation:lp-lens 2s .3s cubic-bezier(.45,0,.3,1) backwards}.lp-stop:not(.in) .w-big{transform:scaleX(0)}.lp-stop.in .w-big{transition:transform .4s 1.9s var(--out)}.lp-stop:not(.in) .clue{fill:#d5ddd8}.lp-stop.in .clue{transition:fill .3s 1.9s}
+@keyframes lp-lens{0%{transform:translate(-70px,-104px)}32%{transform:translate(38px,-98px)}62%{transform:translate(-46px,-52px)}}
+.lp-stop:not(.in) .w-mark{transform:scaleX(0)}.lp-stop.in .w-mark{transition:transform .8s .6s cubic-bezier(.5,0,.3,1)}.lp-stop:not(.in) .w-shield{transform:translateY(20px) scale(0)}.lp-stop.in .w-shield{transition:transform .8s 1.35s var(--spring)}
+.lp-stop:not(.in) .w-beam{transform:rotate(-12deg)}.lp-stop:not(.in) .w-pan{transform:rotate(12deg)}.lp-stop.in .w-beam{animation:lp-weigh 2.3s .3s ease-in-out backwards}.lp-stop.in .w-pan{animation:lp-level 2.3s .3s ease-in-out backwards}.lp-stop:not(.in) .w-split{transform:scaleX(.45)}.lp-stop.in .w-split{transition:transform 1.1s 1.2s var(--out)}
+@keyframes lp-weigh{0%{transform:rotate(-12deg)}38%{transform:rotate(18deg)}60%{transform:rotate(8deg)}80%{transform:rotate(14deg)}}@keyframes lp-level{0%{transform:rotate(12deg)}38%{transform:rotate(-18deg)}60%{transform:rotate(-8deg)}80%{transform:rotate(-14deg)}}
+.lp-stop:not(.in) .w-coin{transform:translateY(-70px);opacity:0}.lp-stop.in .w-coin{transition:transform .4s cubic-bezier(.5,0,.9,.6),opacity .15s}.lp-stop:not(.in) .w-dark{opacity:0}.lp-stop.in .w-dark{transition:opacity .5s .6s}.lp-stop:not(.in) .w-top{transform:translateY(-60px);opacity:0}.lp-stop.in .w-top{transition:transform .7s 1.4s var(--spring),opacity .2s 1.4s}.lp-stop:not(.in) .w-minus{transform:scale(0)}.lp-stop.in .w-minus{transition:transform .6s 1.9s var(--spring)}
+.lp-stop:not(.in) .w-letter{transform:translateY(112px)}.lp-stop.in .w-letter{transition:transform 1.1s .25s var(--out)}.lp-stop.in .w-line{transition-duration:.4s;transition-delay:.85s}.lp-stop.in .w-name{transition-duration:.8s;transition-delay:1.75s}.lp-stop.in .w-wait{animation:lp-wait 1.3s 2.6s ease-in-out 4}@keyframes lp-wait{50%{transform:scale(1.22)}}
+.lp-stop:not(.in) .w-land{transform:translateY(-120px) scale(1.2);opacity:0}.lp-stop.in .w-land{transition:transform .8s .7s var(--spring),opacity .2s .7s}.lp-stop.in .w-round{transition:stroke-dashoffset .8s 1.3s cubic-bezier(.5,0,.3,1)}.lp-stop:not(.in) .w-ok{transform:scale(0)}.lp-stop.in .w-ok{transition:transform .6s 1.9s var(--spring)}.lp-stop.in .w-ok .draw{transition-delay:2.1s}
+
+/* Things beside the street grow when they come onto the screen, and the car blows the papers away. */
+.lp-thing:not(.up){display:none}.pop,.hot{transform-box:fill-box;transform-origin:50% 50%}.pop{animation:lp-pop .7s var(--spring) backwards}.grow{animation:lp-grow .5s backwards}@keyframes lp-pop{0%{transform:scale(0)}}@keyframes lp-grow{0%{opacity:0}}.lp-paper>g{transition:transform .9s var(--out)}.lp-paper.blown>g{transform:translate(calc(var(--away)*22px),16px) rotate(calc(var(--away)*13deg))}
+
+/* The three rules, in the tunnel */
+.lp-dark{margin-top:calc(90*var(--u));background:var(--ink);color:var(--white);border-radius:34px;padding:calc(42*var(--u)) var(--side) calc(40*var(--u))}.lp-dark h2{font-size:calc(24*var(--u));letter-spacing:-.025em;margin-bottom:calc(6*var(--u))}
+.lp-dark li{display:grid;grid-template-columns:calc(622*var(--u)) calc(330*var(--u));gap:calc(28*var(--u));align-items:center;padding:calc(17*var(--u)) 0}.lp-dark b{font-size:calc(93*var(--u));line-height:1.02;font-weight:600;letter-spacing:-.055em;background:linear-gradient(90deg,#c4efdf,#f8e08a 17%,#ff9a5c 33%,#ffffff24 34%) no-repeat 100% 0/300% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;padding-bottom:.1em}
+.lp-dark p{margin:0;font-size:calc(18.5*var(--u));line-height:1.45;color:#d3ded9;opacity:0;transform:translateY(16px)}.lp-dark.in b{background-position:0 0;transition:background-position 1.5s cubic-bezier(.3,.7,.2,1)}.lp-dark.in p{opacity:1;transform:none;transition:opacity .7s,transform .7s}
+.lp-dark li:nth-child(2) b{transition-delay:.45s!important}.lp-dark li:nth-child(3) b{transition-delay:.9s!important}.lp-dark li:nth-child(1) p{transition-delay:.4s!important}.lp-dark li:nth-child(2) p{transition-delay:.85s!important}.lp-dark li:nth-child(3) p{transition-delay:1.3s!important}
+
+/* Old claims: a car park with 500 forgotten cars */
+.lp-missed{padding:calc(80*var(--u)) 0 calc(96*var(--u))}.lp-missed>div{margin-left:calc(50% - 616*var(--u));width:calc(1018*var(--u));display:grid;grid-template-columns:calc(486*var(--u)) minmax(0,1fr);gap:calc(50*var(--u));align-items:center}.lp-lot{display:block;width:100%;height:auto}
+.lp-missed h2{font-size:calc(62*var(--u));line-height:1}.lp-missed p{margin:calc(18*var(--u)) 0;font-size:calc(18.5*var(--u));line-height:1.46;color:var(--muted)}.lp-missed .lp-note{font-size:14px;margin:calc(16*var(--u)) 0 0}
+.lp-missed:not(.in) .hot{transform:scale(0)}.lp-missed.in .hot{transition:transform .5s var(--spring)}.lp-sweep{transform:translateX(690px);opacity:0}.lp-missed.in .lp-sweep{animation:lp-sweep 1.9s .2s linear}
+@keyframes lp-sweep{0%{transform:translateX(690px);opacity:1}100%{transform:translateX(-20px);opacity:1}}
+
+/* The same street again. This time the light is green. */
+.home .lp-green .r{fill:#ffffff2b}.home .lp-green .g{fill:#5fd08a}.lp-green circle{transition-delay:0s!important}
+.lp-end{background:var(--glow);border-radius:34px;min-height:calc(570*var(--u));padding:calc(66*var(--u)) var(--side) calc(200*var(--u));display:flex;flex-direction:column;align-items:flex-start;gap:calc(22*var(--u))}.lp-end h2{font-size:calc(132*var(--u));line-height:.95}.lp-end p{margin:0;max-width:26em;font-size:calc(21*var(--u));line-height:1.4}
+.lp .movement{padding-bottom:4px}
+.top.guest{top:0}.guest .btn{margin-left:auto}.login .brand a,.guest .brand{color:inherit;text-decoration:none}
+
+/* On a phone the street stays at the left edge, and the pictures come above the texts. */
+.small .lp-hero{min-height:calc(100svh - 72px);padding:44px 22px 190px;gap:18px}.small .lp-hero h1{font-size:min(11.5vw,60px)}.small .lp-lead p{font-size:17px}
+.small .lp-intro{min-height:0;padding:76px 0}.small :is(.lp-intro>div,.lp-text,.lp-facts){max-width:620px}.small .lp-intro>div{margin:0 12px 0 72px;width:auto}.small .lp-intro h2{font-size:48px}.small .lp-intro p{font-size:18px}.small .lp-problem p{font-size:24px}
+.small .lp-six{grid-template-columns:repeat(3,1fr);gap:22px 0;margin-left:0}.small .lp-six::before{display:none}
+.small .lp-stop{display:block;min-height:0;padding:56px 0 64px 72px}.small .lp-stop::before{left:60%;top:230px;width:620px;height:620px;margin:-310px 0 0 -310px}.small .lp-stop .lp-disc{position:relative;left:auto;top:auto;width:min(270px,100%);height:auto;aspect-ratio:1;margin:0 auto 34px}
+.small .lp-stop .lp-text{margin:0 12px 0 0;width:auto}.small .lp-stop h3{font-size:58px;gap:14px}.small .lp-asks{font-size:22px}.small .lp-says{font-size:17px}.small .lp-facts{padding:4px 18px}.small .lp-facts div{grid-template-columns:1fr;gap:0}.small .lp-facts dt{font-size:14px}.small .lp-why{font-size:17px}
+.small .lp-dark{position:relative;z-index:6;margin-top:40px;padding:44px 22px}.small .lp-dark li{grid-template-columns:1fr;gap:4px;padding:16px 0}.small .lp-dark b{font-size:min(13.6vw,62px)}
+.small .lp-missed{padding:64px 0}.small .lp-missed>div{margin:0 12px 0 72px;width:auto;grid-template-columns:1fr;gap:34px}.small .lp-missed h2{font-size:42px}.small .lp-missed p{font-size:17px}.small .lp-missed .lp-note{font-size:14px}
+.small .lp-end{min-height:560px;padding:56px 22px 170px 84px}.small .lp-end h2{font-size:64px}.small .lp-end p{font-size:18px}
+
+/* Without movement everything simply stands there. */
+.lp.still *,.lp.still *::before{animation:none!important;transition:none!important}

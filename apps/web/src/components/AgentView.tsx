@@ -2,6 +2,7 @@ import { useEffect, useState, type CSSProperties } from 'react';
 import type { Activity, Agent, AgreementState, AgentRun, CaseDetail, CourtState, Proposal, ReadDocument } from '../api/types';
 import { AGENTS, DECISIONS, inr, stepIndex, stepName, words } from '../format';
 import '../case.css';
+import { calm } from '../move';
 
 type State = 'waiting' | 'working' | 'done' | 'needs' | 'blocked' | 'skipped';
 const STATES: Record<State, string> = { waiting: 'Waiting', working: 'Working now', done: 'Done', needs: 'Needs a decision', blocked: 'Blocked', skipped: 'Not needed' };
@@ -119,8 +120,13 @@ export function AgentView({ c, offered = null, agreement, court, proposals, acti
     return () => clearTimeout(t);
   }, [playing?.proposal_id, replay?.step]);
   useEffect(() => { if (live) setReplay(null); }, [live !== null]); // Real work always comes first.
+  // The agent that has just finished shows its findings one after the other (motion.css). Known in the same drawing, so nothing blinks.
+  const busy = playing?.agent ?? live?.agent ?? null;
+  const [last, setLast] = useState(busy);
+  const [fresh, setFresh] = useState<Agent | null>(null);
+  if (last !== busy) { setLast(busy); setFresh(last); }
   const startReplay = () => {
-    const still = window.matchMedia?.('(prefers-reduced-motion:reduce)').matches;
+    const still = calm();
     setReplay({ step: still ? runs.length : 0, since: Date.now(), key });
   };
 
@@ -195,7 +201,7 @@ export function AgentView({ c, offered = null, agreement, court, proposals, acti
             {docs.length > 4 && <span className="reading-title">and {docs.length - 4} more</span>}</span>}
           {time && !docs.length && <span className="agent-time">{time}</span>}
         </>;
-        return <li key={agent} className={`agent ${state} ${wide === agent ? 'wide' : ''}`} aria-current={i === at ? 'step' : undefined}>
+        return <li key={agent} className={`agent ${state} ${wide === agent ? 'wide' : ''} ${fresh === agent && state !== 'working' ? 'fresh' : ''}`} aria-current={i === at ? 'step' : undefined}>
           {p ? <button className="agent-box" aria-pressed={isShown} aria-label={`${AGENTS[agent]} agent, ${label.toLowerCase()}. ${text}.${from ? ` From ${from}.` : ''}${time ? ` ${time}.` : ''}`} onClick={() => { setReplay(null); onShow(p.id); }}>{inside}</button>
             : <div className="agent-box">{inside}</div>}</li>;
       })}</ol>

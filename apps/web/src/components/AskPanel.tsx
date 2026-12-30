@@ -7,6 +7,7 @@ import '../ask.css';
 import { DocumentViewer } from './DocumentViewer';
 import { Icon } from './icons';
 import { type Mood, Rover } from './Rover';
+import { calm } from '../move';
 
 interface Turn { id: number; question: string; about?: string; answer?: AssistantAnswer; error?: string }
 const FROM: Record<AssistantAnswer['kind'], string> = { ai: 'Written by AI from these sources', records: 'From the records', not_found: 'Not in the papers or guides', refused: 'Not possible here', talk: '' };
@@ -64,7 +65,7 @@ export function AskPanel({ user, openCase }: { user: User; openCase?: string }) 
   }, [open, close]);
 
   const last = turns.at(-1);
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); }, [last?.id, last?.answer]);
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' }); }, [last?.id, last?.answer]);
 
   const waiting = !!last && !last.answer && !last.error;
   const ask = (question: string) => {

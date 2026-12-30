@@ -18,7 +18,7 @@ export const WORK: Record<Role, Work> = {
 
 export const startPage = (role: Role) => WORK[role].pages[0][0];
 /** A case opens from the queue, so whoever has the queue may open a case. */
-export const mayOpen = (role: Role, page: string) => page === 'home' || WORK[role].pages.some(([path]) => path === (page === 'cases' || page === 'sign-in' ? '' : page));
+export const mayOpen = (role: Role, page: string) => ['home', 'home-2', 'home-3'].includes(page) || WORK[role].pages.some(([path]) => path === (page === 'cases' || page === 'sign-in' ? '' : page));
 
 type Action = 'ask_court' | 'add_papers' | 'edit_papers' | 'change_fault' | 'new_claim' | 'try_again' | 'settle' | 'add_injury' | 'decide_injury';
 const ACTIONS: Record<Action, Role[]> = {

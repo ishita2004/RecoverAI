@@ -5,6 +5,7 @@ import '../bell.css';
 import { initials } from '../format';
 import { go } from '../hooks';
 import { allowed, askToAllow, chime, desktop, every, setSound, soundOn, type Allowed } from '../popups';
+import { Empty } from './ui';
 import { Icon } from './icons';
 
 const EVERY = 4000, POPUP = 10000, MOST = 3;
@@ -122,7 +123,7 @@ export function Bell({ openCase, quiet }: { openCase?: string; quiet?: boolean }
     {open && <section className="bell-list" aria-label="Notifications"><div className="bell-head"><h2>Notifications</h2>{count > 0 && <button className="link" onClick={() => read(list.items.filter((n) => !n.read).map((n) => n.id))}>Mark all as read</button>}</div>
       {ask && <PopupSettings />}
       {list.items.length ? GROUPS.map(([name, needed]) => [name, list.items.filter((n) => NEEDED.includes(n.kind) === needed)] as const).filter(([, items]) => items.length).map(([name, items]) => <div key={name}><h3>{name}</h3><ul>{items.map((n) => <li key={n.id}><button className={n.read ? undefined : 'new'} onClick={() => visit.current(n)}><What n={n} />{!n.read && <span className="bell-dot" role="img" aria-label="New" />}</button></li>)}</ul></div>)
-        : <p className="muted">Nothing needs you now.</p>}{!ask && <PopupSettings />}</section>}
+        : <Empty title="Nothing needs you now."><p>I will tell you when something does.</p></Empty>}{!ask && <PopupSettings />}</section>}
     <div className="bell-popups" role="status">{shown.map((n) => <Popup key={n.id} n={n} onOpen={() => visit.current(n)} onClose={() => drop(n.id)} />)}</div>
   </div>;
 }

@@ -1,7 +1,7 @@
-import { loupe, vault } from '@lucasmarkes/hairline';
+import { vault } from '@lucasmarkes/hairline';
 import { useEffect, useRef } from 'react';
 
-const FIGURES = { loupe, vault };
+const FIGURES = { vault };
 
 /** A line drawing that follows the pointer. It is only decoration, so a browser that cannot draw it shows the page without it.
  *  It uses the plain functions, because the React version of the package brings all of its drawings along. */

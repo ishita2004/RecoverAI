@@ -27,13 +27,13 @@ Close the two windows to stop. The cases are saved in `local-api/data` after eve
 
 After a new claim's last document is added, the agents wait 20 seconds before they start, so they see every document. `team_fixes.py` holds small fixes to teammates' code, for the local run only.
 
-**Ask RecoverAI:** the button "Ask a question" on every page after signing in. Each role gets its own questions and answers, and every answer shows its sources. The questions on the buttons are answered by code, without AI. A typed question is answered by the connected model from what this person may see, and code checks each sentence before it is shown. The old cases it compares with (`local-api/past_cases.py`) are invented.
+**Ask RecoverAI:** the button "Ask Rover" on every page after signing in. Each role gets its own questions and answers, and every answer shows its sources. The questions on the buttons are answered by code, without AI. A typed question is answered by the connected model from what this person may see, and code checks each sentence before it is shown. The old cases it compares with (`local-api/past_cases.py`) are invented.
 
 **How the assistant works:** it is a LangGraph graph (`local-api/chat_graph.py`, drawing in `docs/chatbot.md`). It also reads seven company guides (`local-api/guides`), each only for certain roles. The page **Guides** shows the ones of your role. To change a guide, edit its file and start the website again; the copy in Blob Storage (`company-guides/`) follows by itself.
 
-**Home page:** `#/home` opens before the sign-in, and from the Home button. Scrolling drives our customer's car past the six agents, and the text beside the road explains each step. In a talk, the left and right arrow keys or a clicker go from part to part. It explains the agents and shows no example claim. If an agent changes, change its text in `src/pages/Landing.tsx`.
+**Home page:** `#/home` opens before the sign-in, and from the Home button. Scrolling drives our customer's car through a valley in 3D, past the six agents, and the text beside the road explains each step. In a talk, the left and right arrow keys or a clicker go from part to part. It explains the agents and shows no example claim. Two more pages tell the same story: `#/home-2` at night, and `#/home-3` as a street seen from above. If an agent changes, change its text in `src/story.ts`, and all three pages show it.
 
-**Moving between pages** (`src/move.ts`): use `go()` from `src/hooks.ts` to open a page, and the change is animated. With animations turned off in Windows, the page just changes.
+**Moving between pages** (`src/move.ts`): use `go()` from `src/hooks.ts` to open a page, and the change is animated. With animations turned off in Windows, or over Remote Desktop, everything stands still. **Turn movement on** at the bottom of the page changes that for this browser.
 
 **To show in a demo:** press **Guided demo** at the top. It opens the best parts one after the other and says what to tell the audience.
 

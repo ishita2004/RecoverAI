@@ -5,6 +5,7 @@ import { AgreementPanel } from '../components/Agreement';
 import { AgentView } from '../components/AgentView';
 import { Cautions } from '../components/Cautions';
 import { CaseStory } from '../components/CaseStory';
+import { CountUp } from '../components/CountUp';
 import { DocumentUpload } from '../components/DocumentUpload';
 import { DocumentViewer } from '../components/DocumentViewer';
 import { CourtPanel } from '../components/Court';
@@ -17,11 +18,12 @@ import { PapersPanel } from '../components/Papers';
 import { ReplayPanel } from '../components/Replay';
 import { InjuryPanel, SettlementPanel } from '../components/Settlement';
 import { SealedHistory } from '../components/SealedHistory';
-import { Facts, Status, Table } from '../components/ui';
+import { Empty, Facts, Status, Table } from '../components/ui';
 import { WhatIfPanel } from '../components/WhatIf';
 import { howTo, OFFER_STEPS, TAB_HELP } from '../explain';
 import { AGENTS, day, inr, stepName, time, words } from '../format';
 import { useLoad } from '../hooks';
+import { calm } from '../move';
 
 const TABS = { decision: 'Evidence and decision', letters: 'Letters', papers: 'Papers', accident: 'Accident', insights: 'Insights', money: 'Money', history: 'History' };
 
@@ -82,7 +84,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
     setMessage(text); setChosen(null); setPicked(null); reload();
     const agents = document.querySelector<HTMLElement>('.agents');
     agents?.focus({ preventScroll: true });
-    agents?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+    agents?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' });
   };
 
   const offered = !over && extras?.offer?.waiting ? extras.offer.amount_minor : null; // Compliance decides about it first.
@@ -90,7 +92,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
   const toDecision = (p: string) => {
     const place = p === court?.court?.proposal_id ? 'court' : p === signed ? 'agreement' : offered !== null ? 'offer' : null;
     if (place) { const box = document.getElementById(place); box?.focus({ preventScroll: true }); box?.scrollIntoView?.({ block: 'center' }); return; }
-    show(p); requestAnimationFrame(() => document.querySelector('.two')?.scrollIntoView?.({ block: 'start', behavior: window.matchMedia?.('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' })); };
+    show(p); requestAnimationFrame(() => document.querySelector('.two')?.scrollIntoView?.({ block: 'start', behavior: calm() ? 'auto' : 'smooth' })); };
 
   // A share that was tried out on the Money tab goes into the decision that waits. The card is made again, so it takes the new number.
   const useShare = (p: string, pct: number) => { (drafts.current[p] ??= {}).fault = pct; setTurn((n) => n + 1); toDecision(p); };
@@ -102,7 +104,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
 
   return <>{back}
     <header className={`case-top ${c.stage}`}><div><p className="id">{c.id}, claim {c.claim_id}</p><h1>{name ?? 'New case'}</h1></div>
-      <dl><div className={c.recoverable_minor === null ? undefined : 'lead'}><dt>{c.stage === 'closed' ? 'Recovered' : 'We can ask for'}</dt><dd>{c.stage === 'closed' ? inr(c.recovered_minor) : c.stage === 'stopped' && c.recoverable_minor === null ? 'Nothing' : inr(c.recoverable_minor)}</dd></div>
+      <dl><div className={c.recoverable_minor === null ? undefined : 'lead'}><dt>{c.stage === 'closed' ? 'Recovered' : 'We can ask for'}</dt><dd>{c.stage === 'stopped' && c.recoverable_minor === null ? 'Nothing' : <CountUp minor={c.stage === 'closed' ? c.recovered_minor : c.recoverable_minor} />}</dd></div>
         <div><dt>Step</dt><dd>{stepName(c.stage)}</dd></div>
         <div><dt>Other side's fault</dt><dd>{c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`}</dd></div>
         <div><dt>Time limit</dt><dd>{c.limitation_date ? day(c.limitation_date) : proposals.length || activity?.running ? 'Not known, urgent for legal' : 'Not checked yet'}</dd></div></dl></header>
@@ -125,7 +127,7 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
       <div className="two">
         {source ? <DocumentViewer source={source} /> : <section className="panel"><h2>Document</h2><p className="muted">This suggestion has no source document.</p></section>}
         {current?.output.status === 'blocked' ? <BlockedCard key={current.id} proposal={current} onAgain={retry} /> : current ? <ProposalCard key={`${current.id}${current.status}${turn}`} proposal={current} draft={(drafts.current[current.id] ??= {})} names={names} source={source} onSource={setPicked} onDecided={decided} onAgain={retry} agreement={agreement} onHold={offered !== null && current.decision_type === 'reply_issue'} talk={talk} papers={data.events.filter((e) => e.action === 'document_added').length} reasonNeeded={current.status === 'pending' && insights?.reason_needed} limit={insights?.fault_limit?.proposal_id === current.id ? insights.fault_limit : null} />
-          : <section className="panel"><h2>No suggestions yet</h2><p className="muted">No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></section>}
+          : <section className="panel"><Empty heading title="No suggestions yet" mood="thinking"><p>No agent has finished yet. Add a document, such as the claim notes, if there is none.</p></Empty></section>}
       </div>
       {proposals.length > 1 && <details className="panel all"><summary>All {proposals.length} suggestions</summary><p className="muted small">Everything the agents said on this case. Open an older one to read it.</p><Table head={['Agent', 'Suggestion', 'State', '']}>
         {proposals.map((p) => <tr key={p.id}><td>{AGENTS[p.agent]}</td><td className="id">{p.id}</td><td><span className={`tag ${p.status === 'pending' ? 'wait' : p.status === 'rejected' || p.output.status === 'blocked' ? 'bad' : ''}`}>{p.output.status === 'blocked' ? 'Blocked' : p.status === 'not_required' ? 'No decision needed' : words(p.status)}</span></td>
@@ -144,8 +146,8 @@ export function CasePage({ id, open }: { id: string; open?: string }) {
       <WhatIfPanel caseId={c.id} version={version} onUse={useShare} onChanged={changed} />
       <Picture id={c.id} version={JSON.stringify([c, proposals.at(-1)?.id])} stopped={c.stage === 'stopped'} />
       <div className="panel"><Facts items={[['Still recoverable', inr(c.recoverable_minor)], ...(c.stage === 'closed' ? [] : [['Expected net', inr(c.expected_net_minor)] as [string, string]]), ['Recovered so far', inr(c.recovered_minor)], ["Other side's fault", c.third_party_fault_pct === null ? 'Not confirmed' : `${c.third_party_fault_pct}%`]]} />{!over && <p className="muted small" style={{ margin: '14px 0 0' }}>Still recoverable is what we can still ask for. Expected net is what should be left after the risk and the cost.</p>}</div>
-      <div className="panel"><h2>Demands</h2><p className="muted small">Our letters that ask for money.</p>{c.demands.length ? <Table head={['Demand', 'Status', 'Sent (UTC)', '#Amount']}>{c.demands.map((d) => <tr key={d.id}><td className="id">{d.id}</td><td>{words(d.status)}</td><td className="id">{d.sent_at ? time(d.sent_at) : 'Not sent'}</td><td className="num">{inr(d.amount_minor)}</td></tr>)}</Table> : <p className="muted">No demand yet.</p>}</div>
-      <div className="panel"><h2>Payments</h2><p className="muted small">Money that came in from the other side.</p>{c.payments.length ? <Table head={['Payment', 'Bank reference', 'Match', '#Amount']}>{c.payments.map((p) => <tr key={p.id}><td className="id">{p.id}</td><td className="id">{p.bank_reference}</td><td>{words(p.match_status)}</td><td className="num">{inr(p.amount_minor)}</td></tr>)}</Table> : <p className="muted">No payment yet.</p>}</div></>}
+      <div className="panel"><h2>Demands</h2><p className="muted small">Our letters that ask for money.</p>{c.demands.length ? <Table head={['Demand', 'Status', 'Sent (UTC)', '#Amount']}>{c.demands.map((d) => <tr key={d.id}><td className="id">{d.id}</td><td>{words(d.status)}</td><td className="id">{d.sent_at ? time(d.sent_at) : 'Not sent'}</td><td className="num">{inr(d.amount_minor)}</td></tr>)}</Table> : <Empty title="No demand yet."><p>The Ask agent writes the first letter when the amount is known.</p></Empty>}</div>
+      <div className="panel"><h2>Payments</h2><p className="muted small">Money that came in from the other side.</p>{c.payments.length ? <Table head={['Payment', 'Bank reference', 'Match', '#Amount']}>{c.payments.map((p) => <tr key={p.id}><td className="id">{p.id}</td><td className="id">{p.bank_reference}</td><td>{words(p.match_status)}</td><td className="num">{inr(p.amount_minor)}</td></tr>)}</Table> : <Empty title="No payment yet."><p>I will show it here when the other side pays.</p></Empty>}</div></>}
 
     {tab === 'history' && <><CaseStory c={c} proposals={[...(activity?.earlier ?? []), ...proposals]} events={events} /><SealedHistory /></>}
     </div>}

@@ -30,7 +30,7 @@ test('specialist confirms the fault split, then approves the demand letter', asy
   expect(screen.getByText('The evidence disagrees')).toBeTruthy();
   await userEvent.click(screen.getByRole('button', { name: 'Approve 70%' }));
   const send = await screen.findByRole('button', { name: 'Approve letter' });
-  expect(screen.getAllByText('₹1,26,000', { selector: 'dd' })).toHaveLength(2); // The top of the case and the letter.
+  await waitFor(() => expect(screen.getAllByText('₹1,26,000', { selector: 'dd, dd .count' })).toHaveLength(2), { timeout: 4000 }); // The top of the case, which counts up, and the letter.
   await userEvent.click(send);
   await userEvent.click(await screen.findByRole('tab', { name: 'Money' }));
   expect((await screen.findAllByText('₹67,600')).length).toBeGreaterThan(0);

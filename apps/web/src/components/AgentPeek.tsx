@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Icon, type IconName } from './icons';
+import { calm } from '../move';
 
 /** The six agents on the sign-in page. The examples are invented, like all data here. */
 const PEEK: { name: string; icon: IconName; about: string; does: string; example: string }[] = [
@@ -16,7 +17,7 @@ export function AgentPeek() {
   const [step, setStep] = useState(0);
   const [open, setOpen] = useState(false);
   useEffect(() => {
-    if (open || window.matchMedia?.('(prefers-reduced-motion:reduce)').matches) return;
+    if (open || calm()) return;
     const t = setInterval(() => setStep((s) => (s + 1) % PEEK.length), 2200);
     return () => clearInterval(t);
   }, [open]);
