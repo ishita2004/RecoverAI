@@ -32,6 +32,7 @@ FORMAT = 1
 FAST_FILE = ["--sqlite-pragma", "journal_mode=WAL", "--sqlite-pragma", "synchronous=NORMAL"]
 PLAIN = ("outputs", "created", "details", "closed", "runs", "deals", "injuries", "done", "opened", "warnings", "read", "seals", "removed", "edits", "earlier", "online", "courts", "access")  # kept as they are
 NO_SAMPLES = "no-samples"  # a file with this name in the data folder
+ADD_SAMPLES = "add-samples"  # the same, from add-samples.cmd: the next start adds the sample cases that are not there
 SETS = ("counted", "started")
 
 
@@ -47,6 +48,7 @@ class Files:
         self.db, self._from_db = db, False
         self.line, self.revision = uuid.uuid4().hex, 0  # one line for each new set of cases, and a number for each save
         self.empty = (folder / NO_SAMPLES).exists()  # empty-start.cmd: begin without the sample cases
+        self.add = (folder / ADD_SAMPLES).exists()
 
     def _open(self) -> sqlite3.Connection:
         db = sqlite3.connect(self.cases, timeout=10)
@@ -83,12 +85,17 @@ class Files:
                 self.cases.rename(self.cases.with_name(f"cases-old-{datetime.now():%Y%m%d-%H%M%S}.db"))
             self.folder.mkdir(parents=True, exist_ok=True)
             return True
-        if self.folder.exists() and any(f.name != NO_SAMPLES for f in self.folder.iterdir()):
+        if self.folder.exists() and any(f.name not in (NO_SAMPLES, ADD_SAMPLES) for f in self.folder.iterdir()):
             self.put_aside()
         self.folder.mkdir(parents=True, exist_ok=True)
         if self.empty:
             (self.folder / NO_SAMPLES).touch()
         return False
+
+    def samples_added(self) -> None:
+        """After the first save, so a stop in between only means that the next start tries again."""
+        self.add = False
+        (self.folder / ADD_SAMPLES).unlink(missing_ok=True)
 
     def _state(self, store: Any, x: Any) -> dict[str, Any]:
         return {

@@ -80,6 +80,8 @@ from packages.rules import expected_net, may_approve, percent_of, recoverable  #
 from packages.rules import settings as rule_settings  # noqa: E402
 import agent_model  # noqa: E402
 import assistant  # noqa: E402
+import chat_graph  # noqa: E402
+import guides  # noqa: E402
 import backup  # noqa: E402
 import cautions  # noqa: E402
 import cheat  # noqa: E402
@@ -296,6 +298,7 @@ class Extra:
         self.samples_day = date.today()
         self.samples: dict[str, sample_cases.Sample] = {}
         self.disk: saving.Files | None = None             # None until everything is ready to be saved
+        self.guides_online: set[str] = set()              # looked at again after every start
         self.blobs: blobs.Blobs | None = None             # only with a key for Azure Blob Storage
         self.action_log: Any = None
         self.running: dict[str, dict[str, Any]] = {}      # case_id -> the agent run going on now
@@ -450,7 +453,7 @@ def _add_sample(s: sample_cases.Sample) -> None:
                  for i, (kind, pages) in enumerate(s.documents, start=1)]
     X.created[s.id] = now
     STORE._cases[s.id] = {
-        "claim": {"id": f"CL-{number}", "loss_type": "motor_damage", "loss_date": (date.today() - timedelta(days=s.loss_days_ago)).isoformat(),
+        "claim": {"id": f"CL-{number}", "loss_type": "motor_damage", "loss_date": (X.samples_day - timedelta(days=s.loss_days_ago)).isoformat(),
                   "jurisdiction": s.jurisdiction, "paid_minor": paid, "deductible_minor": deductible, "salvage_minor": salvage, "currency": "INR"},
         "case": {"id": s.id, "claim_id": f"CL-{number}", "stage": "detect", "owner_id": "U-1", "limitation_date": None,
                  "third_party_fault_pct": None, "recoverable_minor": None, "expected_net_minor": None, "recovered_minor": 0,
@@ -522,6 +525,19 @@ async def _prepare_or_drop(s: sample_cases.Sample) -> None:
         X.systems.mailbox.received[:] = [m for m in X.systems.mailbox.received if _letter_case(m) != s.id]
 
 
+async def _add_missing_samples(first_claim: dict[str, Any]) -> None:
+    """add-samples.cmd: the sample cases come next to the cases that are there. Those are not touched."""
+    missing = [s for s in X.samples.values() if s.id not in STORE._cases]
+    for case_id in [s.id for s in missing] + [SAMPLE_CASE_ID] * (SAMPLE_CASE_ID not in STORE._cases):
+        X.started.discard(case_id)
+        try:  # left over from an earlier try that stopped in the middle
+            await X.temporal.get_workflow_handle(f"case-{case_id}").terminate("the sample case starts new")
+        except RPCError:  # the usual case: there is none
+            pass
+    STORE._cases.setdefault(SAMPLE_CASE_ID, first_claim)
+    await asyncio.gather(*(_prepare_or_drop(s) for s in missing))
+
+
 @asynccontextmanager
 async def _temporal(disk: saving.Files | None, continues: bool):
     """Temporal inside this program, or the container at TEMPORAL_ADDRESS."""
@@ -544,14 +560,29 @@ async def _temporal(disk: saving.Files | None, continues: bool):
     yield client
 
 
+def _place_online(document_id: str, content_type: str) -> str:
+    """The folder of its claim, also for a paper that was replaced by another one."""
+    for case_id, f in STORE._cases.items():
+        for d in [*f["documents"], *(r["document"] for r in X.removed.get(case_id, []))]:
+            if d["id"] == document_id:
+                return blobs.place(f["case"]["claim_id"], d["type"], document_id, content_type)
+    return blobs.place("other", "paper", document_id, content_type)
+
+
 async def _copy_papers_online() -> None:
-    """In the background, one after the other, so nobody waits for Azure. A paper that Azure did not take is tried again."""
+    """In the background, one after the other, so nobody waits for Azure. A paper that Azure did not take is tried again.
+    A copy with a name of the first version moves to the folder of its claim. The company guides go first."""
     while X.blobs:
-        for document_id in [i for i in X.files if i not in X.online]:
+        for g in [g for g in guides.everything() if g.id not in X.guides_online]:
+            if not await asyncio.to_thread(X.blobs.keep, f"{guides.ONLINE}/{g.file}", g.data, "text/markdown; charset=utf-8"):
+                await asyncio.sleep(blobs.PAUSE)
+                break
+            X.guides_online.add(g.id)
+        for document_id in [i for i in X.files if X.online.get(i, blobs.OLD).startswith(blobs.OLD)]:
             data, kind = X.files.get(document_id, (None, ""))
             if data is None:
                 continue
-            if not (name := await asyncio.to_thread(X.blobs.send, document_id, data, kind)):
+            if not (name := await asyncio.to_thread(X.blobs.send, _place_online(document_id, kind), data, kind, X.online.get(document_id))):
                 await asyncio.sleep(blobs.PAUSE)
                 break
             X.online[document_id] = name
@@ -578,9 +609,12 @@ async def lifespan(_: FastAPI):
         disk = saving.Files(DATA_DIR, outside=bool(os.environ.get("TEMPORAL_ADDRESS")), version=saving.code_version(worker_code / "workflow.py", worker_code / "stages.py", Path(team_fixes.__file__)),
                             db=database.Database(url, [u.__dict__ for u in USERS.values()]) if (url := os.environ.get("CASES_DATABASE_URL")) else None)
     continues = bool(disk and disk.prepare())
+    first_claim = STORE._cases[SAMPLE_CASE_ID]  # the sample claim of role D
     connectors = create_app(X.records, X.systems)
     X.action_log = connectors.state.log
     waiting = disk.load(STORE, X) if continues else []
+    if continues and disk.add and not X.opened and not {s.id for s in sample_cases.all_cases(X.samples_day)} & STORE._cases.keys():
+        X.samples_day = date.today()  # the found claims and the samples that are there keep their day
     X.samples = {s.id: s for s in sample_cases.all_cases(X.samples_day)}
     X.model_answers = MODEL_CONNECTED and await asyncio.to_thread(_model_answers)
     if MODEL_CONNECTED and not X.model_answers:
@@ -593,12 +627,16 @@ async def lifespan(_: FastAPI):
     async with _temporal(disk, continues) as client:
         X.temporal = client
         async with Worker(client, task_queue=X.queue, workflows=[RecoveryCaseWorkflow], activities=activities.ALL, interceptors=[SaveEachStep()]):
-            if not continues and disk and disk.empty:
+            if continues and disk.add:
+                await _add_missing_samples(first_claim)
+            elif not continues and disk and disk.empty and not disk.add:
                 STORE._cases.clear()  # also the sample claim of role D
             elif not continues:
                 await asyncio.gather(*(_prepare_or_drop(s) for s in X.samples.values()))
             X.disk, X.ready = disk, True
             _save()
+            if disk and disk.add:
+                disk.samples_added()
             if SAMPLE_CASE_ID in STORE._cases and SAMPLE_CASE_ID not in X.started:
                 await _start_workflow(SAMPLE_CASE_ID)
             for case_id in [c for c, x in X.courts.items() if x["state"] == "sending"]:  # the app stopped in that moment
@@ -674,7 +712,7 @@ async def _bad_request(_: Request, e: RequestValidationError) -> JSONResponse:
 
 
 # What each role may do in the whole app. The website shows the same in src/roles.ts. Who approves which decision is role D's rule.
-ADMIN_ONLY_SEES = {"me", "logout", "admin", "history", "assistant"}  # no claims. The assistant looks at the role itself.
+ADMIN_ONLY_SEES = {"me", "logout", "admin", "history", "assistant", "guides"}  # no claims. The assistant looks at the role itself.
 COMPLIANCE_POSTS = {"logout", "cheat", "assistant"}         # reads everything and changes nothing. The tricks run on a copy.
 WHO_MAY = {"/claims/import": {"specialist"}, "/cases/{case_id}/details": {"specialist"}, "/finder": {"specialist", "manager"},
            "/cases/{case_id}/documents/{document_id}/edit": {"specialist"}, "/cases/{case_id}/read-again": {"specialist"}, "/cases/{case_id}/fault-share": {"specialist"},
@@ -842,7 +880,10 @@ async def check_code(body: CodeCheck):
 
 @app.post("/logout", status_code=204)
 async def sign_out(authorization: str = Header("")):
-    login.sign_out(authorization.removeprefix("Bearer "))
+    token = authorization.removeprefix("Bearer ")
+    if who := login.user_of(token) if LOGIN != "choose" else token.removeprefix("mock-"):
+        chat_graph.forget(who)
+    login.sign_out(token)
     return Response(status_code=204)
 
 
@@ -2169,7 +2210,7 @@ async def try_to_cheat(trick: Literal["hidden_order", "changed_amount", "wrong_p
 def _saved_lines() -> list[dict[str, Any]]:
     if not X.disk or not X.disk.db:
         return []
-    (ok, note), online = X.disk.db.summary(), blobs.summary(X.blobs, sum(i in X.online for i in X.files), len(X.files))
+    (ok, note), online = X.disk.db.summary(), blobs.summary(X.blobs, sum(i in X.online for i in X.files), len(X.files), len(X.guides_online), len(guides.everything()))
     return [{"name": "Database", "ok": ok, "note": note}, dict(zip(("ok", "state", "note"), online, strict=True)) | {"name": "Online copy of papers"}]
 
 
@@ -2251,6 +2292,7 @@ class Question(Strict):
     question: str = Field(min_length=2, max_length=400)
     case_id: str | None = Field(default=None, max_length=40)  # the case that is open on the screen
     before: str | None = Field(default=None, max_length=400)  # the question before this one
+    talk: str | None = Field(default=None, pattern=r"^[\w-]{8,40}$")  # one number for each talk, made by the page
 
 
 async def _for_assistant(case_id: str, user: User) -> dict[str, Any]:
@@ -2292,7 +2334,24 @@ async def assistant_hello(case_id: str | None = None, user: User = Depends(signe
 async def ask_assistant(body: Question, user: User = Depends(signed_in)):
     """Answers from the papers and records this person may see. It changes nothing."""
     model = ConnectedModel() if MODEL_CONNECTED and X.model_answers else None
-    return await assistant.answer(user, body.question.strip(), (body.before or "").strip() or None, body.case_id, await _world(user), model)
+    return await chat_graph.answer(user, body.question.strip(), (body.before or "").strip() or None, body.case_id, await _world(user), model, body.talk)
+
+
+@app.get("/guides")
+async def my_guides(user: User = Depends(signed_in)):
+    """The company guides of this role, and the names of the others."""
+    return {"items": [{"id": g.id, "title": g.title, "about": g.about, "mine": user.role in g.roles, "roles": g.roles,
+                       "parts": [{"key": key, "title": title} for key, title, _ in g.parts] if user.role in g.roles else []} for g in guides.everything()]}
+
+
+@app.get("/guides/{guide_id}")
+async def one_guide(guide_id: str, user: User = Depends(signed_in)):
+    g = next((g for g in guides.everything() if g.id == guide_id), None)
+    if g is None:
+        raise ApiError(404, "not_found", "There is no such guide.")
+    if user.role not in g.roles:
+        raise ApiError(403, "not_allowed", f"This guide is not for your role ({user.role}).")
+    return {"id": g.id, "title": g.title, "about": g.about, "roles": g.roles, "parts": [{"key": key, "title": title, "text": text} for key, title, text in g.parts]}
 
 
 @app.get("/health")

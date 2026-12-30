@@ -2,7 +2,7 @@
 
 PROPOSED by role A for the demo. The team's own `docker-compose.yml` in the main folder stays as it is.
 
-Start: open Docker Desktop, wait for "Engine running", then double-click `start-docker.cmd`. Stop: `stop-docker.cmd`.
+Start: open Docker Desktop, wait for "Engine running", then double-click `start-docker.cmd`. Stop: `stop-docker.cmd`. Add the invented sample cases next to your own: `add-samples.cmd`.
 
 | Address | What |
 |---|---|

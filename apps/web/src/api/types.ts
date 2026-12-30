@@ -158,12 +158,16 @@ export interface Notice { id: string; kind: 'decide' | 'stuck' | 'limit' | 'clos
 export interface Notices { items: Notice[]; new: number }
 
 /** GET /assistant and POST /assistant/ask: Ask RecoverAI. `kind` says where the answer comes from: the AI model, the records, or a no. */
-export interface AssistantHello { about: string; questions: string[]; case_id: string | null }
+export interface AssistantHello { about: string; questions: string[]; case_id: string | null; guides?: number }
 export interface AssistantSource { n: number; label: string; text: string; path: string | null; case_id: string | null; source: Evidence | null }
 export interface AssistantAnswer {
   kind: 'ai' | 'records' | 'not_found' | 'refused'; answer: { text: string; sources: number[] }[]; sources: AssistantSource[];
   note: string | null; ask: { name: string; role: Role }[]; follow: string[]; case_id: string | null;
+  steps?: string[]; // What the graph did, in plain words.
 }
+/** GET /guides and GET /guides/{id}: the company guides. A guide of another role has a name, but no parts. */
+export interface GuideInfo { id: string; title: string; about: string; mine: boolean; roles: Role[]; parts: { key: string; title: string }[] }
+export interface GuideText { id: string; title: string; about: string; roles: Role[]; parts: { key: string; title: string; text: string }[] }
 
 /** POST /proposals/{id}/before-send: what they may say against our first letter. `say` is null when the papers give them nothing. */
 export interface BeforeSend { say: string | null; source: Evidence | null; weak_point: string; help: string; model: string; made_at: string; papers: number }

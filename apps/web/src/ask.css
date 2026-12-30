@@ -24,6 +24,7 @@
 @media(min-width:1100px){.asking .bell .bell-popups{right:464px;bottom:24px}}
 /* On a wide screen the page moves aside, so both can be read. */
 @media(min-width:1500px){.asking main,.asking .top-in{margin-right:464px;margin-left:max(24px,calc((100vw - 464px - 1240px)/2));max-width:min(1240px,calc(100vw - 488px))}}
+.ask-steps{margin-top:8px;font-size:13px;color:var(--muted)}.ask-steps summary{cursor:pointer;width:fit-content}.ask-steps ol{margin:6px 0 0;padding-left:18px;display:grid;gap:3px}.ask-steps li{border:0;padding:0}.ask-panel p a{color:var(--ink)}
 @keyframes ask-in{from{transform:translateX(100%)}}
 @keyframes ask-dot{0%,60%,100%{opacity:.25}30%{opacity:1}}
 @media(max-width:820px){.ask-open{right:14px;bottom:14px}.bell .bell-popups{bottom:78px}}

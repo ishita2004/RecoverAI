@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, AdminPerson, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, AdminPerson, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, GuideInfo, GuideText, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
 const asked: string = import.meta.env.VITE_API_URL ?? '';
 /** In Docker it is just /api: the same address as the page, so localhost and 127.0.0.1 both work. */
@@ -121,6 +121,9 @@ export const api = {
   signOut: () => send('/logout', { method: 'POST' }),
   admin: () => optional(get<AdminOverview>('/admin/overview')),
   assistant: (c?: string) => optional(get<AssistantHello>(`/assistant${c ? `?case_id=${id(c)}` : ''}`)),
-  askAssistant: (question: string, case_id?: string, before?: string) => post<AssistantAnswer>('/assistant/ask', { question, case_id, before }),
+  /** `talk` is one number for the whole talk, so the API remembers which case it was about. */
+  askAssistant: (question: string, case_id?: string, before?: string, talk?: string) => post<AssistantAnswer>('/assistant/ask', { question, case_id, before, talk }),
+  guides: () => optional(get<{ items: GuideInfo[] }>('/guides')),
+  guide: (g: string) => get<GuideText>(`/guides/${id(g)}`),
   report: async (c: string) => (await send(`/cases/${id(c)}/report`)).blob(),
 };

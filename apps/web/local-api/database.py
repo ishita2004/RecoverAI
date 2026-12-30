@@ -169,7 +169,7 @@ class Database:
         self._db: psycopg.Connection | None = None
         self._next_try = 0.0
         self._seen: dict[str, dict[str, str]] | None = None  # what the database has. None: not sure, so everything is written
-        self._files: dict[str, bool] = {}
+        self._files: dict[str, str | None] = {}  # document_id -> the name of its online copy
 
     def _failed(self, e: Exception) -> None:
         # Only the kind of the error: the text can hold the address or words of a paper.
@@ -289,13 +289,13 @@ class Database:
             with db.cursor() as cur:
                 cur.executemany("INSERT INTO app_state (key, value) VALUES (%s, %s) ON CONFLICT (key) DO UPDATE SET value = excluded.value, updated_at = now()",
                                 [(k, Json(rest[k])) for k, now in seen["app_state"].items() if known.get(k) != now])
-            there = self._files if old is not None else {i: bool(b) for i, b in db.execute("SELECT document_id, blob_name FROM document_files")}
+            there = self._files if old is not None else {i: b for i, b in db.execute("SELECT document_id, blob_name FROM document_files")}
             for i, (data, kind) in files.items():
                 if i not in there:
                     db.execute("INSERT INTO document_files (document_id, content_type, data, sha256, blob_name) VALUES (%s, %s, %s, %s, %s)", (i, kind, data, sha256(data).hexdigest(), online.get(i)))
-                elif i in online and not there[i]:
+                elif i in online and there[i] != online[i]:
                     db.execute("UPDATE document_files SET blob_name = %s WHERE document_id = %s", (online[i], i))
-        return seen, {**there, **{i: i in online for i in files}}
+        return seen, {**there, **{i: online.get(i) for i in files}}
 
     def summary(self) -> tuple[bool, str]:
         if self.problem:

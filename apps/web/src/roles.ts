@@ -4,16 +4,16 @@ import type { DecisionType, Role, User } from './api/types';
 /** What each role sees and does. This only decides what is shown: the API checks every request again (WHO_MAY in server.py). */
 interface Work { pages: [path: string, name: string][]; does: string }
 const DAY: [string, string] = ['my-day', 'My day'], QUEUE: [string, string] = ['', 'Case queue'], MISSED: [string, string] = ['missed-money', 'Missed money'];
-const RESULTS: [string, string] = ['results', 'Results'], LOG: [string, string] = ['activity', 'Activity log'];
+const RESULTS: [string, string] = ['results', 'Results'], LOG: [string, string] = ['activity', 'Activity log'], GUIDES: [string, string] = ['guides', 'Guides'];
 
 /** The first page of the list opens after signing in. */
 export const WORK: Record<Role, Work> = {
-  specialist: { pages: [DAY, QUEUE, MISSED, ['new-claim', 'New claim']], does: 'Adds claims, confirms who was at fault and approves the letters' },
-  manager: { pages: [DAY, QUEUE, RESULTS, MISSED], does: 'Follows the results and approves large settlements' },
-  legal: { pages: [DAY, QUEUE], does: 'Decides unclear policies, injury money and which cases go to court' },
-  finance: { pages: [DAY, QUEUE, RESULTS], does: 'Checks payments that do not match' },
-  compliance: { pages: [LOG, QUEUE, RESULTS, ['cheat', 'Try to cheat it']], does: 'Reads every case and record, and changes nothing' },
-  admin: { pages: [['people', 'People and access'], LOG, ['settings', 'Settings'], ['health', 'System health']], does: 'Looks after people, settings and the system, and sees no claims' },
+  specialist: { pages: [DAY, QUEUE, MISSED, ['new-claim', 'New claim'], GUIDES], does: 'Adds claims, confirms who was at fault and approves the letters' },
+  manager: { pages: [DAY, QUEUE, RESULTS, MISSED, GUIDES], does: 'Follows the results and approves large settlements' },
+  legal: { pages: [DAY, QUEUE, GUIDES], does: 'Decides unclear policies, injury money and which cases go to court' },
+  finance: { pages: [DAY, QUEUE, RESULTS, GUIDES], does: 'Checks payments that do not match' },
+  compliance: { pages: [LOG, QUEUE, RESULTS, ['cheat', 'Try to cheat it'], GUIDES], does: 'Reads every case and record, and changes nothing' },
+  admin: { pages: [['people', 'People and access'], LOG, ['settings', 'Settings'], ['health', 'System health'], GUIDES], does: 'Looks after people, settings and the system, and sees no claims' },
 };
 
 export const startPage = (role: Role) => WORK[role].pages[0][0];

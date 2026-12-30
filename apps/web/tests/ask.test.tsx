@@ -30,7 +30,7 @@ test('a question gets an answer, and every number opens its source', async () =>
   await open('C-1031');
   type('Tell me about the offer');
   expect(await screen.findByText(/They offered/)).toBeTruthy();
-  expect(asked).toHaveBeenCalledWith('Tell me about the offer', 'C-1031', undefined);
+  expect(asked).toHaveBeenCalledWith('Tell me about the offer', 'C-1031', undefined, expect.stringMatching(/^[0-9a-f]{32}$/));
   expect(screen.getByText('Written by AI from these sources')).toBeTruthy();
   vi.spyOn(api, 'documentContent').mockResolvedValue(new Blob(['Vehicle 1 was a little above the limit.'], { type: 'text/plain' }));
   fireEvent.click(screen.getByRole('button', { name: 'Source 2, Police report, page 1' }));
@@ -46,7 +46,7 @@ test('the questions on the buttons can be clicked, and "why" goes along with the
   await open('C-1031');
   fireEvent.click(screen.getByRole('button', { name: 'What needs my attention today?' }));
   fireEvent.click(await screen.findByRole('button', { name: 'Is their offer good?' }));
-  await waitFor(() => expect(asked).toHaveBeenLastCalledWith('Is their offer good?', 'C-1031', 'What needs my attention today?'));
+  await waitFor(() => expect(asked).toHaveBeenLastCalledWith('Is their offer good?', 'C-1031', 'What needs my attention today?', asked.mock.calls[0][3]));
 });
 
 test('a no names the people who can help, and a problem is shown', async () => {
@@ -75,4 +75,16 @@ test('an API without the assistant shows no button', async () => {
   render(<AskPanel user={me} />);
   await act(async () => {});
   expect(screen.queryByRole('button', { name: 'Ask a question' })).toBeNull();
+});
+
+test('an answer from a guide opens the right part, and says how it was found', async () => {
+  asked.mockResolvedValueOnce(answer({ kind: 'records', answer: [{ text: 'A waiver gives up a right.', sources: [1] }], steps: ['Checked what your role may see: manager', 'Found 3 notes that fit'],
+    sources: [{ n: 1, label: 'Word list, waiver', text: 'A waiver gives up a right.', path: 'guides/G-2/waiver', case_id: null, source: null }], case_id: null }));
+  await open();
+  type('What is a waiver?');
+  fireEvent.click(await screen.findByText('How I found this'));
+  expect(screen.getByText('Found 3 notes that fit')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Source 1, Word list, waiver' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Read it in the guide' }));
+  expect(window.location.hash).toBe('#/guides/G-2/waiver');
 });
