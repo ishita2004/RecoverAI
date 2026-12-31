@@ -1,0 +1,23 @@
+# The door to the internet: HTTPS with a free certificate, and a lock for the pages that have no sign-in of their own.
+{$SITE} {
+	encode
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy same-origin
+		-Server
+	}
+
+	# Nobody outside needs these.
+	@closed path /api/webhooks /api/webhooks/* /api/metrics /api/metrics/*
+	respond @closed 404
+
+	# Here somebody plays the other side, or tries the API. The name is demo.
+	@locked path /other-side* /api/other-side* /api/docs* /api/openapi.json*
+	basic_auth @locked {
+		demo {$LOCK_HASH}
+	}
+
+	reverse_proxy web:80
+}

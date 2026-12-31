@@ -1,0 +1,41 @@
+# The cloud version: the same containers on one Azure computer, with HTTPS in front. Used together with docker-compose.yml:
+#   docker compose -f docker-compose.yml -f docker-compose.cloud.yml --env-file .env up -d --no-build
+# Only caddy can be reached from the internet. Temporal, Grafana and Prometheus stay on the computer itself.
+# `restart: always` starts everything again after the computer was stopped.
+x-again: &again {restart: always}
+
+services:
+  caddy:
+    image: caddy:2.11-alpine
+    restart: always
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    ports: ["80:80", "443:443"]
+    environment:
+      SITE: "${SITE:?the web address, without https}"
+      LOCK_HASH: "${LOCK_HASH:?made by caddy hash-password}"
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "certificates:/data"]
+    depends_on: [web]
+  web:
+    restart: always
+    ports: !reset []
+  case-api:
+    restart: always
+    environment: {WEB_URL: "https://${SITE}"}
+  postgres: *again
+  temporal: *again
+  agent-find: *again
+  agent-check: *again
+  agent-prove: *again
+  agent-value: *again
+  agent-ask: *again
+  agent-collect: *again
+  documents: *again
+  letters: *again
+  notifications: *again
+  prometheus: *again
+  grafana: *again
+
+volumes:
+  certificates:
