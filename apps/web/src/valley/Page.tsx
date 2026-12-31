@@ -19,7 +19,7 @@ const Stop = ({ s, i }: { s: (typeof STOPS)[number]; i: number }) => <li classNa
   <dl><div><dt>It reads</dt><dd>{s.reads}</dd></div><div><dt>It gives us</dt><dd>{s.gives}</dd></div><div><dt>Then</dt><dd>{s.then}</dd></div></dl><p className="lv-why"><b>It may not</b>{s.never}</p></div></li>;
 const Rule = ({ big, children }: { big: string; children: ReactNode }) => <li><b>{big}</b><p>{children}</p></li>;
 
-/** The home page: a drive through a bright valley, from the accident to the money. `start` is the main button, and it depends on who is looking. */
+/** The second landing page: a drive through a bright valley, from the accident to the money, at the address #/home-2. `start` is the main button, and it depends on who is looking. */
 export function Landing({ start, onFind }: { start: { text: string; path: string }; onFind?: () => void }) {
   const root = useRef<HTMLElement>(null), [turn, setTurn] = useState(0), less = asksForLess() && !turnedOn(); // Remote Desktop always asks for less movement.
   useEffect(byKeys, []); useEffect(fromTheTop, []);

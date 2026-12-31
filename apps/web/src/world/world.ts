@@ -51,7 +51,7 @@ export function paint(c: Pen, s: Frame, v: { w: number; h: number; l: number; r:
     const front = since < 0 ? shot.car - 2.2 + since * 24 : shot.car - 2.3 + 1.15 * (1 - Math.exp(-since * 3.4)); // It does not brake before it hits.
     things.push({ z: (hero < 1 ? 6 : shot.car) - 6, draw: () => drawTruck(c, eye, { x: LANE, y: 0, z: hero < 1 ? 4.85 : front, turn: 0 }, day, L.fog, since > 0 ? 1 : 0) });
   }
-  things.push({ z: carZ, draw: () => drawCar(c, eye, { place: { ...me, turn: me.turn + (since > 0 ? -0.06 * hero * (1 - Math.exp(-since * 5)) : 0) }, day, tint: L.fog, brake: hero > 0.7 ? 1 : 0.25, hazard: since > 0.35 && hero > 0 ? hero * (Math.sin(since * 8) > -0.1 ? 0.9 : 0) : 0, beam: dusk }) });
+  things.push({ z: carZ - (s.part > 9 ? 2.6 : 0), draw: () => drawCar(c, eye, { place: { ...me, turn: me.turn + (since > 0 ? -0.06 * hero * (1 - Math.exp(-since * 5)) : 0) }, day, tint: L.fog, brake: hero > 0.7 ? 1 : 0.25, hazard: since > 0.35 && hero > 0 ? hero * (Math.sin(since * 8) > -0.1 ? 0.9 : 0) : 0, beam: dusk }) });
   for (let i = 0; i < STOPS; i++) {
     const z = gateZ(i), far = z - eye.at[2];
     if (far < 0.8 || far > shot.far) continue;

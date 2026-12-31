@@ -50,6 +50,9 @@ services:
       LOGIN_MODE:   # choose turns the code by Gmail off
       GMAIL_ADDRESS:
       GMAIL_APP_PASSWORD:
+      ENTRA_TENANT_ID:   # Sign in with Microsoft, when both IDs are there
+      ENTRA_CLIENT_ID:
+      ENTRA_ALLOWED_ACCOUNTS:
     volumes: ["cases:/data"]
     healthcheck: {start_period: 180s}   # the first start prepares the sample cases
     depends_on:
@@ -105,6 +108,9 @@ services:
   documents:
     <<: *program
     command: [uvicorn, "services.documents:app", --host, 0.0.0.0, --port, "8000", --no-access-log]
+    environment:   # optional: Azure reads the scans. Without it, or when it does not answer, Tesseract does.
+      AZURE_DOCUMENT_INTELLIGENCE_ENDPOINT:
+      AZURE_DOCUMENT_INTELLIGENCE_KEY:
   letters:
     <<: *program
     command: [uvicorn, "services.letters:app", --host, 0.0.0.0, --port, "8000", --no-access-log]

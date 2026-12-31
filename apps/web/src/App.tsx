@@ -23,14 +23,14 @@ import { PaperTab } from './pages/PaperTab';
 import { Queue } from './pages/Queue';
 import { Results } from './pages/Results';
 import { loadNewVersion } from './update';
-import { Landing } from './valley/Page';
+import { NightLanding as Landing } from './world/Page';
 import { Me, mayOpen, startPage, WORK } from './roles';
 import { glideTo } from './glide';
 
-/** Three home pages. The second one, the drive through the night, and the third one, the flat street, have only an address, until the team decides which one stays. */
+/** Three home pages. Everybody sees the drive through the night. The second one, the bright valley, and the third one, the flat street, have only an address, until it is decided if they stay. */
 const HOMES = ['home', 'home-2', 'home-3'];
-const Night = lazy(() => import('./world/Page').then((m) => ({ default: m.NightLanding }))), Street = lazy(() => import('./street/Page').then((m) => ({ default: m.StreetLanding })));
-const Home = ({ page, ...rest }: { page: string } & Parameters<typeof Landing>[0]) => { const Page = page === 'home-2' ? Night : page === 'home-3' ? Street : Landing; return <Suspense fallback={<main className="loading" />}><Page {...rest} /></Suspense>; };
+const Valley = lazy(() => import('./valley/Page').then((m) => ({ default: m.Landing }))), Street = lazy(() => import('./street/Page').then((m) => ({ default: m.StreetLanding })));
+const Home = ({ page, ...rest }: { page: string; /** Only the second and the third page have a button for the old claims. */ onFind?: () => void } & Parameters<typeof Landing>[0]) => { const Page = page === 'home-2' ? Valley : page === 'home-3' ? Street : Landing; return <Suspense fallback={<main className="loading" />}><Page {...rest} /></Suspense>; };
 const KNOWN = new Set(['', 'cases', ...Object.values(WORK).flatMap((w) => w.pages.map(([path]) => path))]);
 /** The mock API has no My day. */
 const startOf = (role: Role) => { const page = startPage(role); return usingMock && page === 'my-day' ? '' : page; };

@@ -1,4 +1,4 @@
-/* The home page: a drive through a bright valley in the colours of the website. The world is painted in src/valley, and src/engine/film.ts moves it with the scroll.
+/* The second landing page, #/home-2: a drive through a bright valley in the colours of the website. The world is painted in src/valley, and src/engine/film.ts moves it with the scroll.
    --u is one unit: 1px on a screen of 1280 x 680, and more on a bigger one, so the text and the picture always fit together. */
 main.lv{max-width:none;margin:0;padding:0;overflow-x:clip;--u:clamp(.78px,min(100vw/1280,100vh/680),1.75px);--side:5vw;--out:cubic-bezier(.16,.84,.24,1);--spring:cubic-bezier(.2,1.5,.4,1)}
 .lv h1,.lv h2,.lv h3{font-weight:620;letter-spacing:-.05em;margin:0;text-wrap:balance}.lv ol{list-style:none;margin:0;padding:0}

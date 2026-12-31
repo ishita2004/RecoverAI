@@ -13,6 +13,7 @@ import secrets
 import time
 from pathlib import Path
 
+import entra
 import mail_code
 
 FILE = Path(__file__).parent / "data-login" / "passwords.json"
@@ -75,9 +76,10 @@ def give_token(user_id: str) -> str:
 
 
 def mode() -> str:
-    """choose, password or code. With the Gmail lines in .env a code is needed, unless LOGIN_MODE says something else."""
+    """choose, password, code or microsoft. With the Gmail lines in .env a code is needed, unless LOGIN_MODE says something else.
+    Sign in with Microsoft is a second way beside a password or a code, and the only one without them. `choose` turns every check off."""
     asked = os.environ.get("LOGIN_MODE", "").strip().lower()
-    return asked if asked in ("choose", "password", "code") else "code" if mail_code.ready() else "choose"
+    return asked if asked in ("choose", "password", "code") or asked == "microsoft" and entra.ready() else "code" if mail_code.ready() else "microsoft" if entra.ready() else "choose"
 
 
 def user_of(token: str) -> str | None:

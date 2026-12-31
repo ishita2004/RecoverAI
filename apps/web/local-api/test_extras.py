@@ -97,7 +97,7 @@ def test_injury_money_stays_apart_and_legal_decides(client):
 
 def test_password_sign_in(client, tmp_path, monkeypatch):
     monkeypatch.setattr(login, "FILE", tmp_path / "p" / "passwords.json")
-    assert client.get("/login").json() == {"mode": "choose", "removed": []} and client.post("/login", json={"email": "a", "password": "b"}).status_code == 409
+    assert client.get("/login").json() == {"mode": "choose", "microsoft": False, "removed": []} and client.post("/login", json={"email": "a", "password": "b"}).status_code == 409
     with pytest.raises(ValueError):
         login.set_password("asha@example.com", "short")
     login.set_password("Asha@example.com", "a long password")

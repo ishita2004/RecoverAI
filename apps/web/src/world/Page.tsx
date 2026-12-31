@@ -4,8 +4,7 @@ import { Movement } from '../components/Movement';
 import { byKeys, fromTheTop, glideToPart } from '../glide';
 import { go } from '../hooks';
 import { PROBLEM, STOPS } from '../story';
-import { asksForLess, calm, onMovement, setMovement, turnedOn } from '../move';
-import { blockAt, drawField, LONG } from './field';
+import { asksForLess, onMovement, setMovement, turnedOn } from '../move';
 import { playFilm } from '../engine/film';
 import { night } from './film';
 import { GATE_PART } from './shots';
@@ -13,7 +12,7 @@ import { HUES } from './world';
 import './world.css';
 
 /** True from the first time the part is on the screen. */
-function useSeen<T extends Element>(part = 0.35) {
+function useSeen<T extends Element>(part: number) {
   const ref = useRef<T>(null);
   const [seen, setSeen] = useState(() => typeof IntersectionObserver === 'undefined');
   useEffect(() => {
@@ -43,32 +42,8 @@ function Rule({ big, sign, children }: { big: string; sign: keyof typeof SIGNS; 
   return <li ref={ref} className={seen ? 'in' : ''}><b><i>{big}</i></b><svg viewBox="0 0 240 110" aria-hidden="true">{SIGNS[sign]}</svg><p>{children}</p></li>;
 }
 
-/** 500 closed claims as blocks. The search goes over them once, and then they answer to the pointer. */
-function Field() {
-  const [box, seen] = useSeen<HTMLDivElement>(), canvas = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const el = canvas.current!, c = typeof CanvasRenderingContext2D === 'undefined' ? null : el.getContext('2d');
-    if (!c) return;
-    const k = Math.min(2, window.devicePixelRatio || 1), still = calm();
-    type Spot = [number, number] | null;
-    let from = 0, timer = 0, near: Spot = null, old: Spot = null, eye: ReturnType<typeof drawField> | null = null;
-    const paint = (now: number) => {
-      const w = el.clientWidth, h = el.clientHeight; if (el.width !== Math.round(w * k)) { el.width = Math.round(w * k); el.height = Math.round(h * k); }
-      c.setTransform(k, 0, 0, k, 0, 0); from ||= now;
-      const t = still ? 9 : seen ? (now - from) / 1000 : -1; old = near && old ? [old[0] + (near[0] - old[0]) * 0.25, old[1] + (near[1] - old[1]) * 0.25] : near;
-      eye = drawField(c, w, h, t, old);
-      const busy = !still && seen && (t < LONG || !!near && !!old && Math.hypot(near[0] - old[0], near[1] - old[1]) > 0.03); timer = busy ? requestAnimationFrame(paint) : 0;
-    };
-    const again = () => { if (!timer) timer = requestAnimationFrame(paint); };
-    const point = (e: PointerEvent) => { if (!eye || still) return; const r = el.getBoundingClientRect(); near = blockAt(eye, e.clientX - r.left, e.clientY - r.top); again(); }, leave = () => { near = old = null; again(); };
-    paint(performance.now()); el.addEventListener('pointermove', point); el.addEventListener('pointerleave', leave); window.addEventListener('resize', again);
-    return () => { cancelAnimationFrame(timer); el.removeEventListener('pointermove', point); el.removeEventListener('pointerleave', leave); window.removeEventListener('resize', again); };
-  }, [seen]);
-  return <div className="lw-field" ref={box} aria-hidden="true"><canvas ref={canvas} /></div>;
-}
-
-/** The second landing page: a drive from the night into the morning, at the address #/home-2. `start` is the main button, and it depends on who is looking. */
-export function NightLanding({ start, onFind }: { start: { text: string; path: string }; onFind?: () => void }) {
+/** The home page: a drive from the night into the morning. `start` is the main button, and it depends on who is looking. */
+export function NightLanding({ start }: { start: { text: string; path: string } }) {
   const root = useRef<HTMLElement>(null), [turn, setTurn] = useState(0), less = asksForLess() && !turnedOn(); // Remote Desktop always asks for less movement.
   useEffect(byKeys, []); useEffect(fromTheTop, []);
   useEffect(() => onMovement(() => setTurn((n) => n + 1)), []);
@@ -90,7 +65,6 @@ export function NightLanding({ start, onFind }: { start: { text: string; path: s
     <nav className="lw-route" aria-label="Agents">{STOPS.map((s, i) => <button key={s.name} style={{ '--hue': HUES[i] } as CSSProperties} onClick={() => glideToPart(GATE_PART + i)}>{s.name}</button>)}</nav>
     <div className="lw-sheet">
       <section className="lw-trust" data-part="middle"><h2>Why can we trust it?</h2><ol><Rule big="Agents suggest." sign="suggest">The agents read, compare and write. That is the slow part of the work. But everything they say is only a suggestion.</Rule><Rule big="Rules calculate." sign="rules">Every amount and every date comes from fixed rules. The same case always gives the same answer, and the AI cannot change it.</Rule><Rule big="People decide." sign="people">A person confirms the fault, the letter and the settlement. The app saves who decided, when and why.</Rule></ol></section>
-      <section className="lw-missed" data-part="middle"><Field /><div><h2>Old claims can still bring money.</h2><p>The app can also search claims that were paid and closed long ago. It looks for the ones where somebody else was at fault, but nobody asked for the money.</p><p>It checks the time limit too, so it shows which ones still have a chance. From there, one click opens a case and the agents start.</p>{onFind && <button className="btn main lw-btn" onClick={onFind}><Icon name="search" size={20} />Find missed money</button>}<p className="lw-note">Each block is a closed claim. The orange ones are worth a second look.</p></div></section>
     </div>
     <section className="lw-part lw-end" data-part="middle"><div className="lw-text"><h2>Ask for it back.</h2><p>RecoverAI finds the money, proves the case and writes the letter. You decide.</p><Start /></div></section>
   </main>;

@@ -41,7 +41,7 @@ jobs:
       fail-fast: false   # one failure does not hide another
       matrix:
         include:
-          - {part: cases, tests: test_server.py test_sample_cases.py test_extras.py test_people.py test_review_fixes.py test_court.py test_mail_code.py}
+          - {part: cases, tests: test_server.py test_sample_cases.py test_extras.py test_people.py test_review_fixes.py test_court.py test_mail_code.py test_entra.py}
           - {part: pages, tests: test_restart.py test_empty_start.py test_notices.py test_next_step.py test_wow.py test_insights.py test_desk.py test_guard.py test_watch.py}
           - {part: agents, tests: test_with_model.py test_other_side.py test_paper_edits.py test_fault_share.py}
           - {part: letters, tests: test_letters.py test_roles.py test_services.py test_cautions.py}

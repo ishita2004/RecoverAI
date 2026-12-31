@@ -17,7 +17,9 @@ After 5 wrong keys you must wait five minutes. The key needs at least 12 charact
 A person chooses their name and gets a code with 6 digits by Gmail. A code works once, for five minutes. If no code arrives, look in the spam folder and ask for a new code after 30 seconds. One person can get 5 codes in 15 minutes.
 
 ## Sign-in without a code
-If the two Gmail lines in the .env file are empty, people sign in by choosing their name. Use this only for a demo on your own computer.
+If the button Sign in with Microsoft is there, a person can use a Microsoft account instead of a code. The password is typed on Microsoft's own page. After that the person chooses who they are. It works only at http://localhost:8080.
+
+If the two Gmail lines and the two Entra lines in the .env file are empty, people sign in by choosing their name. Use this only for a demo on your own computer.
 
 ## System health
 System health shows every part of the system and if it answers. If a part is down, look in Docker Desktop in the group recoverai-demo, and start it again.

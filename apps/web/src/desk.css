@@ -47,6 +47,7 @@
 .people.grid .access{width:auto;margin-left:auto;padding:8px 14px;border-radius:99px;font-size:13.5px;white-space:nowrap;background:var(--bg)}.people.grid .gone .face,.people.grid .gone b{opacity:.55}.people .gone-note{margin-top:4px}
 
 /* The code at sign-in */
+.btn.microsoft{width:100%;justify-content:center;background:var(--white,#fff);padding:14px 20px}.or{display:flex;align-items:center;gap:14px;color:var(--muted);font-size:14px}.or::before,.or::after{content:"";flex:1;height:1px;background:var(--line)}
 .code-box{font:600 30px/1.2 var(--mono,monospace);letter-spacing:.32em;text-align:center;padding:14px 10px 14px .7em}.code-step .btns{margin-top:18px;flex-wrap:wrap}.code-step .btn.main{margin-top:14px;width:100%;justify-content:center}
 
 @media(max-width:1000px){.day{grid-template-columns:minmax(0,1fr)}}

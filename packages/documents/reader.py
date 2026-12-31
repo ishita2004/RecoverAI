@@ -7,6 +7,9 @@ Supported:
   OCR, so scanned police reports and letters also get page text.
 - image/*: OCR with Tesseract (optional dependency, pytesseract + Pillow).
 
+Scans and photos are read by Azure AI Document Intelligence first, when it is set
+up (see azure_reader.py). Tesseract reads them when it is not, or does not answer.
+
 Before OCR each image is cleaned up: phone rotation fixed, grey scale,
 small images enlarged, noise removed, contrast stretched, and pages lying on
 their side turned upright. Each OCR page gets `ocr_confidence_pct`.
@@ -32,6 +35,7 @@ import os
 import re
 from dataclasses import dataclass
 
+from . import azure_reader
 from .models import PageText
 
 log = logging.getLogger("recoverai.documents")
@@ -163,6 +167,8 @@ def _combine(parts: list[OcrResult]) -> OcrResult:
 
 
 def _ocr_image(data: bytes) -> OcrResult:
+    if (found := azure_reader.read_image(data)) is not None:
+        return OcrResult(*found)
     try:
         import pytesseract
         from PIL import Image

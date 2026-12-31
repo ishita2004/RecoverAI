@@ -1,5 +1,5 @@
 import { mockFetch } from './mock';
-import type { Activity, AdminOverview, AdminPerson, AgreementState, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, FinderOverview, FinderPage, GuideInfo, GuideText, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
+import type { Activity, AdminOverview, AdminPerson, AgreementState, Approval, AssistantAnswer, AssistantHello, BeforeSend, Case, CaseDetail, CaseDocument, CaseEvent, CaseScore, CheatResult, CheatTarget, CheatTry, ClaimDetails, CodeSent, CourtState, ClaimImport, DecisionRequest, Extras, MicrosoftSeen, MicrosoftStart, FinderOverview, FinderPage, GuideInfo, GuideText, HistoryCheck, Insights, LetterCheck, MyDay, NextStep, Notices, Page, PaperCheck, PortfolioMetrics, Proposal, Replay, Talk, Trick, User, Valuation, WhatIf } from './types';
 
 const asked: string = import.meta.env.VITE_API_URL ?? '';
 /** In Docker it is just /api: the same address as the page, so localhost and 127.0.0.1 both work. */
@@ -121,11 +121,14 @@ export const api = {
   cheatTarget: () => optional(get<CheatTarget>('/cheat')),
   cheat: (trick: Trick, body: CheatTry) => post<CheatResult>(`/cheat/${trick}`, body),
   /** `removed`: people without access, who are not shown on the sign-in page. */
-  loginMode: async () => { const m = await optional(get<{ mode: 'password' | 'choose' | 'code'; removed?: string[] }>('/login')); return { mode: m?.mode ?? 'choose', removed: m?.removed ?? [] }; },
+  loginMode: async () => { const m = await optional(get<{ mode: 'password' | 'choose' | 'code' | 'microsoft'; microsoft?: boolean; removed?: string[] }>('/login')); return { mode: m?.mode ?? 'choose', microsoft: m?.microsoft ?? false, removed: m?.removed ?? [] }; },
   signIn: async (email: string, password: string) => (await post<{ token: string }>('/login', { email, password })).token,
   /** Sends a 6-digit code to the mailbox. The ticket belongs to this browser and is worth nothing without the code. */
   sendCode: (user_id: string) => post<CodeSent>('/login/code', { user_id }),
   checkCode: async (ticket: string, code: string) => (await post<{ token: string }>('/login/code/check', { ticket, code })).token,
+  microsoftStart: () => post<MicrosoftStart>('/login/microsoft/start', {}),
+  microsoftCheck: (ticket: string, id_token: string) => post<MicrosoftSeen>('/login/microsoft', { ticket, id_token }),
+  microsoftPerson: async (proof: string, user_id: string) => (await post<{ token: string }>('/login/microsoft/person', { proof, user_id })).token,
   signOut: () => send('/logout', { method: 'POST' }),
   admin: () => optional(get<AdminOverview>('/admin/overview')),
   assistant: (c?: string) => optional(get<AssistantHello>(`/assistant${c ? `?case_id=${id(c)}` : ''}`)),

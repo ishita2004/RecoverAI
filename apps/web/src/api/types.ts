@@ -190,6 +190,9 @@ export interface WhatIf {
 export interface HistoryCheck { records: number; ok: boolean; last_seal: string; wrong: { id: string; case_id: string; action: string } | null }
 
 /** POST /login/code. */
+/** Sign in with Microsoft: what the browser needs to start, and the checked account with the people it may choose. */
+export interface MicrosoftStart { ticket: string; nonce: string; client_id: string; address: string; back_to: string }
+export interface MicrosoftSeen { proof: string; name: string; people: string[] }
 export interface CodeSent { ticket: string; sent_to: string; minutes: number; again_seconds: number }
 export interface AdminPerson extends User { removed?: { at: string; by: string; reason: string } | null; only_one?: boolean; open_cases?: number }
 /** GET /cases/{id}/court. `why_not` says why this case cannot be escalated now. `letter` is what would be sent. */

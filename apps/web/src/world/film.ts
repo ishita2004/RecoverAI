@@ -6,7 +6,7 @@ import { HIT_AT, namesAt, paint, type Frame } from './world';
 
 const TRUST = GATE_PART + STOPS;
 export const night = (root: HTMLElement): Film<Frame> => {
-  const page = () => root.querySelector('.lw-sheet')!.getBoundingClientRect(); // The light pages lie over the picture.
+  const page = () => root.querySelector('.lw-sheet')!.getBoundingClientRect(); // The light page lies over the picture.
   return {
     css: 'lw', more: {}, paint, worker: () => new Worker(new URL('./painter.ts', import.meta.url), { type: 'module' }), gate: GATE_PART, trust: TRUST, hitAt: HIT_AT, shots: SHOTS, partAt, namesAt,
     sky: (part) => { const r = page(); return r.top < 40 && r.bottom > 40 ? 'page' : part > TRUST - 0.7 ? 'day' : 'night'; },

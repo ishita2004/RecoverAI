@@ -100,6 +100,7 @@ import guard  # noqa: E402
 import history  # noqa: E402
 import insights  # noqa: E402
 import letters  # noqa: E402
+import entra  # noqa: E402
 import login  # noqa: E402
 import mail_code  # noqa: E402
 import next_step  # noqa: E402
@@ -863,9 +864,13 @@ class SignIn(Strict):
     password: str = Field(max_length=200)
 
 
+def _microsoft_on() -> bool:
+    return LOGIN != "choose" and entra.ready()
+
+
 @app.get("/login")  # PROPOSED by role A, like the two below
 async def login_mode():
-    return {"mode": LOGIN, "removed": [] if LOGIN == "password" else sorted(people.removed(X.access))}
+    return {"mode": LOGIN, "microsoft": _microsoft_on(), "removed": [] if LOGIN == "password" else sorted(people.removed(X.access))}
 
 
 @app.post("/login", status_code=201)
@@ -929,6 +934,57 @@ async def check_code(body: CodeCheck):
         raise ApiError(401, "removed", "The admin has removed your access.")
     guard.write("signed_in", user=user_id)
     return {"token": login.give_token(user_id)}
+
+
+class MicrosoftToken(Strict):
+    ticket: str = Field(max_length=100)
+    id_token: str = Field(max_length=20_000)
+
+
+class MicrosoftPerson(Strict):
+    proof: str = Field(max_length=100)
+    user_id: str = Field(max_length=20)
+
+
+@app.post("/login/microsoft/start", status_code=201)
+async def microsoft_start():
+    """Sign in with Microsoft, step 1: what the browser needs to open Microsoft's page. Nothing here is a secret."""
+    try:
+        if not _microsoft_on():
+            raise entra.No(409, "conflict", "Sign-in with Microsoft is off.")
+        return {**entra.start(), "back_to": WEB_URL}
+    except entra.No as e:
+        raise ApiError(e.status, e.code, e.message) from None
+
+
+@app.post("/login/microsoft", status_code=201)
+async def microsoft_check(body: MicrosoftToken):
+    """Step 2, authentication: the token from Microsoft is checked. The answer says who can be chosen."""
+    try:
+        if not _microsoft_on():
+            raise entra.No(409, "conflict", "Sign-in with Microsoft is off.")
+        seen = await asyncio.to_thread(entra.check, body.ticket, body.id_token, {u.role for u in USERS.values()})
+    except entra.No as e:
+        guard.write("microsoft_refused", why=e.code)
+        raise ApiError(e.status, e.code, e.message) from None
+    return {"proof": seen["pass"], "name": seen["name"], "people": [u.id for u in _people() if seen["roles"] is None or u.role in seen["roles"]]}
+
+
+@app.post("/login/microsoft/person", status_code=201)
+async def microsoft_person(body: MicrosoftPerson):
+    """Step 3: the person is chosen, and gets a token. What this person may do is still decided by the role."""
+    user = next((u for u in _people() if u.id == body.user_id), None)
+    try:
+        if not _microsoft_on():
+            raise entra.No(409, "conflict", "Sign-in with Microsoft is off.")
+        entra.choose(body.proof, user.role if user else "")
+    except entra.No as e:
+        guard.write("microsoft_refused", why=e.code)
+        raise ApiError(e.status, e.code, e.message) from None
+    if user is None:
+        raise ApiError(404, "not_found", "This person cannot sign in.")
+    guard.write("signed_in", user=user.id, way="microsoft")
+    return {"token": login.give_token(user.id)}
 
 
 @app.post("/logout", status_code=204)
@@ -2498,7 +2554,7 @@ async def admin_overview(user: User = Depends(signed_in)):
         "settings": [*({"name": f"Time limit in {place}", "value": f"{days:,} days from the loss"} for place, days in rule_settings.LIMITATION_DAYS.items()),
                      {"name": "An approval expires after", "value": f"{APPROVAL_DAYS} days"},
                      *({"name": f"Settlement limit, {role}", "value": sample_cases.format_inr(limit)} for role, limit in SETTLEMENT_LIMITS.items()),
-                     {"name": "Sign-in", "value": {"password": "Email and password", "code": "A code by Gmail"}.get(LOGIN, "Choose a person, no password")},
+                     {"name": "Sign-in", "value": {"password": "Email and password", "code": "A code by Gmail", "microsoft": "Microsoft (Entra ID)"}.get(LOGIN, "Choose a person, no password") + (", or Microsoft (Entra ID)" if _microsoft_on() and LOGIN != "microsoft" else "")},
                      {"name": "Wait for a reply before a reminder", "value": f"{settings.REPLY_WAIT_DAYS} days"},
                      {"name": "Reminders at most", "value": str(settings.MAX_REMINDERS)},
                      {"name": "Agents start after the last document", "value": f"{START_WAIT_SECONDS:g} seconds"},
@@ -2610,7 +2666,7 @@ app.openapi_tags = [{"name": name} for name in ("Sign in", "Cases", "Papers", "D
 
 if __name__ == "__main__":
     import uvicorn
-    _load_settings("AZURE_STORAGE_", "REMOVE_PERSON_KEY", "LOGIN_MODE", "GMAIL_")  # only here, so a test never sends a paper to the real account
+    _load_settings("AZURE_STORAGE_", "REMOVE_PERSON_KEY", "LOGIN_MODE", "GMAIL_", "ENTRA_", "AZURE_DOCUMENT_INTELLIGENCE_")  # only here, so a test never sends a paper to the real account
     DATA_DIR = Path(os.environ.get("DATA_DIR") or Path(__file__).parent / "data")
     LOGIN = login.mode()
     guard.start_log()

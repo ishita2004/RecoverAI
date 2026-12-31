@@ -103,8 +103,8 @@ async def status() -> list[dict[str, Any]]:
     async def ask(client: httpx.AsyncClient, name: str, title: str, without: str) -> dict[str, Any]:
         start = time.perf_counter()
         try:
-            (await client.get(_url(name) + "/health")).raise_for_status()
-            return {"name": title, "ok": True, "note": f"Runs in its own container ({name}). Answered in {round((time.perf_counter() - start) * 1000)} ms."}
+            more = (await client.get(_url(name) + "/health")).raise_for_status().json().get("note", "")
+            return {"name": title, "ok": True, "note": f"Runs in its own container ({name}). Answered in {round((time.perf_counter() - start) * 1000)} ms. {more}".strip()}
         except httpx.HTTPError:
             return {"name": title, "ok": False, "note": f"The container {name} does not answer. {without}"}
     if not on():

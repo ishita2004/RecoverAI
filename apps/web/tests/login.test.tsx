@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
 // A real API address, so the page asks which kind of sign-in is on.
@@ -8,7 +8,7 @@ const { Login } = await import('../src/pages/Login');
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear(); });
 
 test('password sign-in: wrong, then right', async () => {
-  vi.spyOn(api, 'loginMode').mockResolvedValue({ mode: 'password', removed: [] });
+  vi.spyOn(api, 'loginMode').mockResolvedValue({ mode: 'password', microsoft: false, removed: [] });
   const signIn = vi.spyOn(api, 'signIn').mockRejectedValueOnce(new Error('The email or the password is wrong.')).mockResolvedValue('secret-token');
   vi.spyOn(api, 'me').mockResolvedValue({ id: 'U-1', email: 'asha@example.com', name: 'Asha Menon', role: 'specialist', authority_limit_minor: 0, created_at: '' });
   const done = vi.fn();
@@ -33,7 +33,7 @@ test('an older API without this question still shows the people', async () => {
 });
 
 test('pointing at an agent opens its card, and leaving closes it', () => {
-  vi.spyOn(api, 'loginMode').mockResolvedValue({ mode: 'choose', removed: [] });
+  vi.spyOn(api, 'loginMode').mockResolvedValue({ mode: 'choose', microsoft: false, removed: [] });
   const { container } = render(<Login onSignIn={vi.fn()} />);
   const box = container.querySelector('.peek')!, prove = screen.getByRole('button', { name: 'Prove' });
   expect(box.className).not.toContain('open');
@@ -62,7 +62,7 @@ test.each([['specialist', 'Open my day', '#/my-day'], ['admin', 'Open people and
 });
 
 test('sign-in with a code: the person, a wrong code, then the right one', async () => {
-  vi.spyOn(api, 'loginMode').mockResolvedValue({ mode: 'code', removed: ['U-4'] });
+  vi.spyOn(api, 'loginMode').mockResolvedValue({ mode: 'code', microsoft: false, removed: ['U-4'] });
   const sendCode = vi.spyOn(api, 'sendCode').mockRejectedValueOnce(new Error('The email could not be sent.')).mockResolvedValue({ ticket: 'T1', sent_to: 'k•••@gmail.com', minutes: 5, again_seconds: 30 });
   const checkCode = vi.spyOn(api, 'checkCode').mockRejectedValueOnce(new Error('The code is wrong. You can try 4 more times.')).mockResolvedValue('real-token');
   vi.spyOn(api, 'me').mockResolvedValue({ id: 'U-3', email: '', name: 'Leela Nair', role: 'legal', authority_limit_minor: 0, created_at: '' });
@@ -75,6 +75,7 @@ test('sign-in with a code: the person, a wrong code, then the right one', async 
   expect(done).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Sign in as Leela Nair, legal' }));
   const box = await screen.findByLabelText('Code from the email') as HTMLInputElement;
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Sign in' })).toHaveProperty('disabled', false)); // The button is ready a moment after the box.
   expect(sendCode).toHaveBeenLastCalledWith('U-3');
   expect(screen.getByText('k•••@gmail.com')).toBeTruthy();
   expect(screen.getByRole('button', { name: /New code in/ })).toHaveProperty('disabled', true);

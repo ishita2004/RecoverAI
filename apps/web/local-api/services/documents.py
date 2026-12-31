@@ -4,6 +4,7 @@ import base64
 import binascii
 from typing import Any
 
+from documents import azure_reader
 from documents.reader import OcrNotAvailable, UnsupportedDocumentType, read_pages
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
@@ -32,4 +33,4 @@ def read(paper: Paper) -> list[dict[str, Any]]:  # not async, so a slow scan doe
 
 @app.get("/health")
 async def health() -> dict[str, str]:
-    return {"status": "ok"}
+    return {"status": "ok", "note": azure_reader.note()}
