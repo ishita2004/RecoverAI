@@ -1963,8 +1963,8 @@ async def receive_offer(body: OfferIn) -> dict[str, Any]:
         raise ApiError(409, "conflict", "This matter is in court, so it cannot be settled here. You can write to us, or pay the open amount.")
     if body.case_id in X.deals or _offer(body.case_id, "chosen"):
         raise ApiError(409, "conflict", "A settlement is already agreed, or waits for approval.")
-    if body.amount_minor >= (case_file["case"]["recoverable_minor"] or 0):
-        raise ApiError(400, "invalid_request", "This is not less than we ask for. Send it as a payment.")
+    if body.amount_minor > (case_file["case"]["recoverable_minor"] or 0):
+        raise ApiError(400, "invalid_request", "This is more than we ask for. Send at most the open amount.")
     row = _add_document(body.case_id, body.text.encode(), "text/plain", "letter", "other_side")
     for old in case_file["offers"]:
         old["status"] = "replaced"

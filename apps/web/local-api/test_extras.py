@@ -68,7 +68,10 @@ def test_an_offer_becomes_a_settlement_and_closes_the_case(client):
 
 def test_a_rejected_settlement_leaves_the_full_claim(client):
     offer = {"case_id": "C-1050", "text": "We offer Rs 2,30,000.", "amount_minor": 23000000}
-    assert client.post("/other-side/offer", json={**offer, "amount_minor": 24500000}).status_code == 400  # not less than we ask
+    assert client.post("/other-side/offer", json={**offer, "amount_minor": 24500001}).status_code == 400  # more than we ask
+    assert client.post("/other-side/offer", json={**offer, "amount_minor": 24500000}).status_code == 202  # exact agreed amount
+    pending(client, "reply_issue", "C-1050")
+    assert get(client, "/cases/C-1050/extras")["offer"]["gives_up_minor"] == 0
     assert client.post("/other-side/offer", json=offer).status_code == 202
     pending(client, "reply_issue", "C-1050")
     found = get(client, "/cases/C-1050/extras")["offer"]
