@@ -33,7 +33,7 @@
 <header class="top"><div class="top-in"><span class="brand">The other side</span><span class="tag">Demo page</span>
   <div class="who"><span class="face" id="face" aria-hidden="true">OS</span><span class="who-name"><b id="me">The other driver's insurer</b><span>You play this company</span></span><a class="btn" id="back" href="http://localhost:5173">Open RecoverAI</a></div></div></header>
 <main>
-  <section class="hero"><h1 class="big">A letter from RecoverAI is on your desk. <span>Read it, then answer, offer less, or pay.</span></h1></section>
+  <section class="hero"><h1 class="big">A letter from RecoverAI is on your desk. <span>Read it, then answer, make an offer, or pay.</span></h1></section>
   <div id="msg" role="status"></div>
   <section class="panel empty" id="empty"><h2 id="empty-title">Loading</h2><p class="muted" id="empty-text"></p></section>
   <div class="desk" id="desk" hidden>
@@ -49,14 +49,14 @@
           <label class="agree"><input type="checkbox" id="deal-agree"> I may sign for this company, and I sign the agreement electronically.</label><button class="btn main">Sign the agreement</button></form>
         <p id="deal-pdf"><a class="btn" target="_blank" rel="noreferrer">Open as PDF</a></p></div>
       <div id="open">
-        <div class="tabs" role="tablist"><button role="tab" data-tab="reply">Reply</button><button role="tab" data-tab="offer">Offer less</button><button role="tab" data-tab="pay">Pay</button></div>
+        <div class="tabs" role="tablist"><button role="tab" data-tab="reply">Reply</button><button role="tab" data-tab="offer">Offer</button><button role="tab" data-tab="pay">Pay</button></div>
         <p class="notice" id="court" hidden>This matter is in court. You can write to them, or pay the open amount.</p>
         <p class="notice" id="wait" hidden>They are answering your last letter. It appears here when a person at RecoverAI approves it. You can still pay.</p>
         <form data-for="reply"><label for="text">Your letter</label><textarea id="text" rows="6">We do not agree that our driver was at fault.</textarea>
           <div class="quick" aria-label="Ready sentences"><button type="button">We do not agree that our driver was at fault.</button><button type="button">Please send us the police report.</button><button type="button">We agree and will pay soon.</button></div>
           <button class="btn main">Send reply</button></form>
         <form data-for="offer"><label for="offer">We offer</label><div class="money"><span>₹</span><input class="field" id="offer" inputmode="decimal" autocomplete="off"></div>
-          <p class="muted small">Less than they ask, to end the matter. A person at RecoverAI decides if it is good enough.</p><button class="btn main">Send offer</button></form>
+          <p class="muted small">Up to what they ask, to end the matter. A person at RecoverAI decides if it is good enough.</p><button class="btn main">Send offer</button></form>
         <form data-for="pay"><label for="amount">We pay</label><div class="money"><span>₹</span><input class="field" id="amount" inputmode="decimal" autocomplete="off"></div>
           <div class="quick"><button type="button" id="full">Use the full amount</button></div>
           <p class="muted small">You can also pay a part. The rest stays open. No real money moves.</p><button class="btn main">Pay</button></form>
